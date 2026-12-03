@@ -2194,8 +2194,12 @@ private fun AddFromAddonDialog(playlists: List<PlaylistSource>, onDismiss: () ->
 @Composable
 private fun ActionsDialog(title: String, subtitle: String?, actions: List<Pair<String, () -> Unit>>, onDismiss: () -> Unit) {
     DialogSurface(onDismissRequest = onDismiss, title = title, message = subtitle) {
-        Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s6)) {
-            actions.forEach { (label, act) -> DialogOption(text = label, selected = false, onClick = act) }
+        // Long lists (add-on channel lists) scroll inside the dialog, capped like ChoiceDialog's.
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s6),
+            modifier = Modifier.weight(1f, fill = false).heightIn(max = 420.dp),
+        ) {
+            items(actions) { (label, act) -> DialogOption(text = label, selected = false, onClick = act) }
         }
         DialogButtons { DialogButton(text = stringResource(Res.string.action_cancel), onClick = onDismiss) }
     }
