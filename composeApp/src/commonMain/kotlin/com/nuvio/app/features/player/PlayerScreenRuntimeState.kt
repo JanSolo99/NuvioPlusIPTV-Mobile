@@ -206,6 +206,9 @@ internal class PlayerScreenRuntime(
     /** The source whose chapters [chapters] holds, so a rebuffer does not read them again. */
     var chaptersLoadedForSourceUrl: String? = null
     var showSubmitIntroModal by mutableStateOf(false)
+    /** Casting to a TV; null where the platform has no casting. */
+    val castEngine: com.nuvio.app.features.cast.CastEngine? = com.nuvio.app.features.cast.platformCastEngine()
+    var showCastPanel by mutableStateOf(false)
     var showSwitchEngineConfirm by mutableStateOf(false)
     var submitIntroSegmentType by mutableStateOf("intro")
     var submitIntroStartTimeStr by mutableStateOf("00:00")
@@ -257,7 +260,7 @@ internal class PlayerScreenRuntime(
     var showPartyChat by mutableStateOf(false)
     val isPanelOpen: Boolean
         get() = showAudioModal || showSubtitleModal || showVideoSettingsModal || showStreamInfo ||
-            showPartyPanel || showSourcesPanel || showEpisodesPanel || showSubmitIntroModal
+            showPartyPanel || showSourcesPanel || showEpisodesPanel || showSubmitIntroModal || showCastPanel
     var partyBehind by mutableStateOf(false)
     var partyBehindMs by mutableStateOf<Long?>(null)
     var partyRateNudge: Float? = null

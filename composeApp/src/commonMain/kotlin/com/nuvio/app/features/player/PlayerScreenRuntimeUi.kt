@@ -43,6 +43,7 @@ import com.nuvio.app.features.player.skip.internalSkipAction
 import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.streams.streamAddonInstanceId
 import com.nuvio.app.isIos
+import com.nuvio.app.features.cast.isCasting
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -331,6 +332,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             folded = fold != null,
             modifier = panelModifier,
         )
+        RenderCastingOverlay(modifier = panelModifier)
         Box(modifier = videoModifier) {
             RenderPlaybackOverlays(
                 runtime = runtime,
@@ -390,6 +392,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     val isInPip = rememberIsInPictureInPicture()
     val partyState by PartyRepository.state.collectAsStateWithLifecycle()
     val partyActive = partyState.party != null
+    val castActive = castEngine?.state?.collectAsStateWithLifecycle()?.value?.isCasting == true
     val playerBadges = rememberPlayerBadges()
     LaunchedEffect(folded) {
         if (folded) {
@@ -441,6 +444,8 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 null
             },
             partyActive = partyActive,
+            onCastClick = if (castEngine != null) { { openCastPanel() } } else null,
+            castActive = castActive,
             onTogglePlayback = { togglePlayback() },
             onSeekBack = { seekBy(-10_000L) },
             onSeekForward = { seekBy(10_000L) },
@@ -649,6 +654,7 @@ private fun BoxScope.RenderPlaybackOverlays(
 
 @Composable
 private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
+    RenderCastPanel()
     PlayerChaptersPanel(
         visible = showChaptersPanel && chapters.isNotEmpty(),
         chapters = chapters,
@@ -892,4 +898,41 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             onDismiss = { showSwitchEngineConfirm = false },
         )
     }
+}
+
+@Composable
+private fun PlayerScreenRuntime.RenderCastingOverlay(modifier: Modifier) {
+    val engine = castEngine ?: return
+    val castState by engine.state.collectAsStateWithLifecycle()
+    if (!castState.isCasting) return
+    PlayerCastingOverlay(
+        castState = castState,
+        title = liveTitleOr(title),
+        subtitle = currentCastMedia()?.subtitle,
+        onTogglePlayback = { toggleCastPlayback() },
+        onSeekTo = { engine.seekTo(it) },
+        onOpenDevices = { showCastPanel = true },
+        onStopCasting = { stopCasting() },
+        onBack = {
+            flushWatchProgress()
+            args.onBack()
+        },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun PlayerScreenRuntime.RenderCastPanel() {
+    val engine = castEngine ?: return
+    CastRuntimeEffects()
+    val devices by engine.devices.collectAsStateWithLifecycle()
+    val castState by engine.state.collectAsStateWithLifecycle()
+    PlayerCastPanel(
+        visible = showCastPanel,
+        devices = devices,
+        castState = castState,
+        onDeviceSelected = { castTo(it) },
+        onStopCasting = { stopCasting() },
+        onDismiss = { showCastPanel = false },
+    )
 }

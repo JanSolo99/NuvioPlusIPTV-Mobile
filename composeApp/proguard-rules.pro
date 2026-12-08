@@ -73,3 +73,6 @@
 -dontwarn org.slf4j.**
 -dontwarn javax.el.**
 -dontwarn org.bouncycastle.**
+
+# Cast to TV: the Cast framework creates the options provider by its manifest name.
+-keep class com.nuvio.app.features.cast.NuvioCastOptionsProvider { *; }

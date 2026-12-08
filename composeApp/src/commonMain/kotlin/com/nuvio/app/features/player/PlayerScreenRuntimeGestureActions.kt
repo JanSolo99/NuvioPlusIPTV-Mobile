@@ -13,6 +13,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
+import com.nuvio.app.features.cast.isCasting
 
 internal data class PlayerSurfaceGestureCallbacks(
     val onSurfaceTap: State<(Offset) -> Unit>,
@@ -165,6 +166,11 @@ internal fun PlayerScreenRuntime.changeVolumeBy(delta: Float) {
 }
 
 internal fun PlayerScreenRuntime.togglePlayback() {
+    // While casting, play/pause (gestures, headset, notification) controls the TV.
+    if (castEngine?.state?.value?.isCasting == true) {
+        toggleCastPlayback()
+        return
+    }
     if (isPartyControlLocked) {
         toggleOwnPlayback()
         return
@@ -189,6 +195,10 @@ internal fun PlayerScreenRuntime.togglePlayback() {
 
 /** Sets the requested state; system controls may send pause, skip and play in a row. */
 internal fun PlayerScreenRuntime.setPlaybackPlaying(playing: Boolean) {
+    castEngine?.takeIf { it.state.value.isCasting }?.let { engine ->
+        if (playing) engine.play() else engine.pause()
+        return
+    }
     if (!playing) cancelLiveEndReconnect()
     if (playing == shouldPlay) return
     if (isPartyControlLocked) {

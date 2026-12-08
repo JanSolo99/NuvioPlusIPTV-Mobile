@@ -1,0 +1,93 @@
+package com.nuvio.app.features.cast
+
+import kotlinx.coroutines.flow.StateFlow
+
+/** How the phone talks to a TV: Google Cast (Chromecast, Google TV) or DLNA / UPnP (smart TVs, Fire TV receiver apps). */
+enum class CastProtocol { GoogleCast, Dlna }
+
+data class CastDevice(
+    val id: String,
+    val name: String,
+    val protocol: CastProtocol,
+    /** Model or maker, when the device says it. */
+    val detail: String? = null,
+)
+
+/** What the TV is asked to play. The TV fetches [url] itself, so it must be reachable from the TV. */
+data class CastMedia(
+    val url: String,
+    val title: String,
+    val subtitle: String? = null,
+    val posterUrl: String? = null,
+    val headers: Map<String, String> = emptyMap(),
+    val startPositionMs: Long = 0L,
+    val isLive: Boolean = false,
+) {
+    val mimeType: String get() = CastMediaSupport.guessMimeType(url, isLive)
+}
+
+enum class CastFailure {
+    /** The TV could not be reached or refused the connection. */
+    Connection,
+    /** The TV was reached but would not play the stream. */
+    Load,
+    /** The connection to the TV dropped. */
+    Lost,
+}
+
+sealed interface CastState {
+    data object Idle : CastState
+    data class Connecting(val device: CastDevice) : CastState
+    data class Active(
+        val device: CastDevice,
+        val media: CastMedia,
+        val isPlaying: Boolean,
+        val isBuffering: Boolean,
+        val positionMs: Long,
+        val durationMs: Long,
+    ) : CastState
+    data class Failed(val device: CastDevice?, val failure: CastFailure) : CastState
+}
+
+val CastState.device: CastDevice?
+    get() = when (this) {
+        CastState.Idle -> null
+        is CastState.Connecting -> device
+        is CastState.Active -> device
+        is CastState.Failed -> device
+    }
+
+val CastState.isCasting: Boolean
+    get() = this is CastState.Connecting || this is CastState.Active
+
+/**
+ * Sends playback to a TV. One engine per app; it keeps at most one cast session. All calls are made
+ * from the main thread and return at once; results arrive through [state].
+ */
+interface CastEngine {
+    /** Devices found on the local network since [startDiscovery]. */
+    val devices: StateFlow<List<CastDevice>>
+    val state: StateFlow<CastState>
+
+    fun startDiscovery()
+    fun stopDiscovery()
+
+    /** Connects to [device] (ending any other cast) and plays [media] there. */
+    fun cast(device: CastDevice, media: CastMedia)
+
+    /** Plays [media] on the device already casting, e.g. after a channel change on the phone. */
+    fun replaceMedia(media: CastMedia)
+
+    fun play()
+    fun pause()
+    fun seekTo(positionMs: Long)
+
+    /** Stops playback on the TV and disconnects. */
+    fun stop()
+
+    /** Forgets a [CastState.Failed] result. */
+    fun clearFailure()
+}
+
+/** The platform's cast engine, or null where casting isn't offered. */
+expect fun platformCastEngine(): CastEngine?

@@ -1,6 +1,7 @@
 # Nuvio + IPTV Mobile
 
 ## Highlights
+- **Cast to TV:** a Cast button at the top of the player sends what you're watching to a Chromecast, Google TV or smart TV on your Wi-Fi, and to a Fire TV running a receiver app such as AirScreen or BubbleUPnP. The phone becomes the remote (play, pause, seek), changing channel follows on the TV, and **Stop casting** carries on playing on the phone from the same spot. Sources that play through the phone (downloads, torrents, server sources) can't be cast
 - **On Demand Tidy View:** one switch in On Demand Options turns your movies and series into a Nuvio-style page: Trending, Popular and Top Rated rows, every title sorted into Genres, and a Directors collection. Long-press a genre or director to hide it
 - **Downloads:** save your provider's movies and episodes to the phone or a folder you choose and watch them offline. You see the file size first. Download from the ⋯ menu next to Play on a movie or series page, from a poster on Home, or by long-pressing a source (debrid sources included), and add a **Downloaded** row to Home
 - **Pause and rewind live TV:** pause a channel and pick up where you left off, rewind to when you tuned in, and keep catch-up on the phone while it plays (Settings › Live TV › Watching, Off by default)

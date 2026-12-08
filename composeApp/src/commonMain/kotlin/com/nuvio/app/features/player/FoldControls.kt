@@ -29,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
@@ -114,6 +116,8 @@ internal fun FoldControls(
     onLockToggle: () -> Unit,
     onPartyClick: (() -> Unit)?,
     partyActive: Boolean,
+    onCastClick: (() -> Unit)? = null,
+    castActive: Boolean = false,
     onNextEpisodeClick: (() -> Unit)?,
     onTogglePlayback: () -> Unit,
     onSeekBack: () -> Unit,
@@ -219,6 +223,14 @@ internal fun FoldControls(
                 description = stringResource(Res.string.compose_player_lock_controls),
                 onClick = onLockToggle,
             )
+            if (onCastClick != null) {
+                IconTile(
+                    icon = if (castActive) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                    description = stringResource(Res.string.cast_action),
+                    onClick = interact(onCastClick),
+                    tint = if (castActive) MaterialTheme.colorScheme.primary else Color.White,
+                )
+            }
             if (onPartyClick != null) {
                 IconTile(
                     icon = Icons.Rounded.Groups,
