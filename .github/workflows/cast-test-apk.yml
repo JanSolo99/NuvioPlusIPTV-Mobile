@@ -68,8 +68,9 @@ jobs:
 
       - name: Cast unit tests
         run: |
+          set -o pipefail
           ./gradlew :composeApp:testAndroidHostTest --tests 'com.nuvio.app.features.cast.*' \
-            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace 2>&1 | tee -a "$RUNNER_TEMP/gradle.log"
 
       - name: Work out the version
         id: ver
@@ -84,8 +85,9 @@ jobs:
           NAME: ${{ steps.ver.outputs.name }}
           CODE: ${{ steps.ver.outputs.code }}
         run: |
+          set -o pipefail
           ./gradlew :androidApp:assembleFullRelease -Pnuvio.app.testBuild=true \
-            -Pnuvio.app.versionName="$NAME" -Pnuvio.app.versionCode="$CODE" --stacktrace
+            -Pnuvio.app.versionName="$NAME" -Pnuvio.app.versionCode="$CODE" --stacktrace 2>&1 | tee -a "$RUNNER_TEMP/gradle.log"
 
       - name: Collect the APK
         id: apk
@@ -123,3 +125,17 @@ jobs:
           EOF
           gh release create "cast-test-$CODE" out/*.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Cast to TV test $NAME" --notes-file out/notes.md --prerelease
+
+      - name: Report build errors (on failure)
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/gradle.log"
+          [ -f "$log" ] || { echo "::error::No Gradle log: a setup step failed"; exit 0; }
+          # Annotations can be read without the log: one per kind of problem, the lines joined.
+          report() {
+            body=$(grep -E "$1" "$log" | grep -v '^w: ' | head -n "$2" | cut -c1-400 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            [ -z "$body" ] || echo "::error title=$3::$body"
+          }
+          report '^e: |error:|Unresolved reference|Could not (find|resolve)|Execution failed|What went wrong' 60 'Gradle errors'
+          grep -n -A12 'What went wrong' "$log" | head -n 40 | cut -c1-300 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g' | sed 's/^/::error title=What went wrong::/'
+          grep -E 'Test.*FAILED|AssertionError|expected:' "$log" | head -n 30 | cut -c1-300 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g' | sed 's/^/::error title=Test failures::/' || true
