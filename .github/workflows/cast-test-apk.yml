@@ -48,9 +48,52 @@ jobs:
           backend_url: ${{ secrets.NUVIO_BACKEND_URL }}
           backend_key: ${{ secrets.NUVIO_BACKEND_KEY }}
           tmdb_api_key: ${{ secrets.TMDB_API_KEY }}
+          trakt_client_id: ${{ secrets.TRAKT_CLIENT_ID }}
+          trakt_client_secret: ${{ secrets.TRAKT_CLIENT_SECRET }}
+          simkl_client_id: ${{ secrets.SIMKL_CLIENT_ID }}
+          simkl_app_name: ${{ secrets.SIMKL_APP_NAME }}
+          mdblist_client_id: ${{ secrets.MDBLIST_CLIENT_ID }}
+          google_drive_client_id: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID }}
+          google_drive_client_secret: ${{ secrets.GOOGLE_DRIVE_CLIENT_SECRET }}
+          premiumize_client_id: ${{ secrets.PREMIUMIZE_CLIENT_ID }}
+          imdb_ratings_api_base_url: ${{ secrets.IMDB_RATINGS_API_BASE_URL }}
+          imdb_tapframe_api_base_url: ${{ secrets.IMDB_TAPFRAME_API_BASE_URL }}
+          introdb_api_url: ${{ secrets.INTRODB_API_URL }}
 
-      - name: Throwaway signing key
+      # Sign-in (Nuvio account, Trakt, Simkl, Google Drive, Premiumize) only works with the app keys:
+      # without them the APK still builds, but every sign-in fails. Say so on the run and the release.
+      - name: Check the sign-in keys
+        id: keys
         run: |
+          missing=""
+          for k in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID GOOGLE_DRIVE_CLIENT_ID PREMIUMIZE_CLIENT_ID; do
+            grep -q "^$k=" local.properties || missing="$missing $k"
+          done
+          [ -n "$LIVETV_APP_KEY" ] || missing="$missing LIVETV_APP_KEY"
+          echo "missing=${missing# }" >> "$GITHUB_OUTPUT"
+          [ -z "$missing" ] || echo "::warning title=Sign-in keys missing::Sign-in will fail in this build. Add these repository secrets:${missing}"
+        env:
+          LIVETV_APP_KEY: ${{ secrets.LIVETV_APP_KEY }}
+
+      # The real release key when this repository has it (same signature as your normal builds),
+      # otherwise a throwaway key made for this run.
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.NUVIO_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.NUVIO_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.NUVIO_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.NUVIO_RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            {
+              echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/release.jks"
+              echo "NUVIO_RELEASE_STORE_PASSWORD=$STORE_PASSWORD"
+              echo "NUVIO_RELEASE_KEY_ALIAS=$KEY_ALIAS"
+              echo "NUVIO_RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> local.properties
+            exit 0
+          fi
           keytool -genkeypair -v -keystore "$RUNNER_TEMP/cast-test.jks" -alias casttest -keyalg RSA -keysize 2048 \
             -validity 30 -storepass casttest -keypass casttest -dname "CN=Nuvio Cast Test" -noprompt
           {
@@ -59,6 +102,7 @@ jobs:
             echo "NUVIO_RELEASE_KEY_ALIAS=casttest"
             echo "NUVIO_RELEASE_KEY_PASSWORD=casttest"
           } >> local.properties
+          echo "No release key secret: signed with a throwaway key."
 
       - name: Fit Gradle into the runner
         run: |
@@ -84,6 +128,8 @@ jobs:
         env:
           NAME: ${{ steps.ver.outputs.name }}
           CODE: ${{ steps.ver.outputs.code }}
+          LIVETV_APP_KEY: ${{ secrets.LIVETV_APP_KEY }}
+          LIVETV_TESTER_KEY: ${{ secrets.LIVETV_TESTER_KEY }}
         run: |
           set -o pipefail
           ./gradlew :androidApp:assembleFullRelease -Pnuvio.app.testBuild=true \
@@ -115,6 +161,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NAME: ${{ steps.ver.outputs.name }}
           CODE: ${{ steps.ver.outputs.code }}
+          MISSING: ${{ steps.keys.outputs.missing }}
         run: |
           cat > out/notes.md <<EOF
           Test build of **Cast to TV** from branch \`${GITHUB_REF_NAME}\` (commit ${GITHUB_SHA::7}).
@@ -123,6 +170,9 @@ jobs:
           - Signed with a one-off key: uninstall an earlier Cast test build before installing this one.
           - Most phones want the **arm64** APK; very old ones the **armv7** one.
           EOF
+          if [ -n "$MISSING" ]; then
+            printf '\n> **Sign-in does not work in this build**: it was built without these secrets: %s\n' "$MISSING" >> out/notes.md
+          fi
           gh release create "cast-test-$CODE" out/*.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Cast to TV test $NAME" --notes-file out/notes.md --prerelease
 
