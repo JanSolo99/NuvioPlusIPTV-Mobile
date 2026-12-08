@@ -52,14 +52,14 @@ class AdaptiveLiveBackupRoutingTest {
         val second = channel("second")
         inventory.value = listOf(primary, second, alias, locked, broken, first)
         LiveTvPlayback.switchTo(primary)
-        val pick = LiveTvPlayback.backupForStalledChannel(primary.url, primary.key) { true }
+        val pick = LiveTvPlayback.backupForStalledChannel(primary.url, primary.key, stillCurrent = { true })
         assertEquals(first.key, pick?.channel?.key)
         assertEquals(primary.key, pick?.switchedFrom?.key)
-        assertNull(LiveTvPlayback.backupForStalledChannel(primary.url, primary.key) { true })
+        assertNull(LiveTvPlayback.backupForStalledChannel(primary.url, primary.key, stillCurrent = { true }))
         // Both the vanished locator and the original source's alias remain consumed if the first backup fails.
         inventory.value = listOf(primary, locked, alias, broken, first, second)
         assertEquals(second.key, LiveTvPlayback.fallbackFor(first.url)?.channel?.key)
-        assertNull(LiveTvPlayback.backupForStalledChannel(second.url, second.key) { true })
+        assertNull(LiveTvPlayback.backupForStalledChannel(second.url, second.key, stillCurrent = { true }))
     }
 
     @Test fun disabledStaleOrExhaustedBackupDoesNotChangeTheWorkingChannel() = runTest {
@@ -67,16 +67,16 @@ class AdaptiveLiveBackupRoutingTest {
         inventory.value = listOf(primary, next)
         LiveTvPlayback.switchTo(primary)
         settings = settings.copy(autoBackupChannel = false)
-        assertNull(LiveTvPlayback.backupForStalledChannel(primary.url, primary.key) { true })
+        assertNull(LiveTvPlayback.backupForStalledChannel(primary.url, primary.key, stillCurrent = { true }))
         settings = settings.copy(autoBackupChannel = true, adaptiveLiveBufferEnabled = false)
-        assertNull(LiveTvPlayback.backupForStalledChannel(primary.url, primary.key) { true })
+        assertNull(LiveTvPlayback.backupForStalledChannel(primary.url, primary.key, stillCurrent = { true }))
         settings = settings.copy(adaptiveLiveBufferEnabled = true)
         var checks = 0
-        assertNull(LiveTvPlayback.backupForStalledChannel(primary.url, primary.key) { ++checks <= 2 })
+        assertNull(LiveTvPlayback.backupForStalledChannel(primary.url, primary.key, stillCurrent = { ++checks <= 2 }))
         assertEquals(primary.key, LiveTvPlayback.currentKey)
         inventory.value = listOf(primary, next.copy(url = primary.url), channel("other").copy(name = "Movie Network"))
-        assertNull(LiveTvPlayback.backupForStalledChannel(primary.url, primary.key) { true })
-        assertNull(LiveTvPlayback.backupForStalledChannel(primary.url, "wrong key") { true })
+        assertNull(LiveTvPlayback.backupForStalledChannel(primary.url, primary.key, stillCurrent = { true }))
+        assertNull(LiveTvPlayback.backupForStalledChannel(primary.url, "wrong key", stillCurrent = { true }))
         assertEquals(primary.key, LiveTvPlayback.currentKey)
     }
 
