@@ -2,6 +2,8 @@ package com.nuvio.app.features.cast
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
@@ -19,12 +21,28 @@ import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.images.WebImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
-/** Chromecast and Google TV through the Cast SDK and Google's Default Media Receiver. Main thread only. */
-internal class GoogleCastBackend private constructor(private val context: Context) : CastBackend {
+/**
+ * Chromecast and Google TV through the Cast SDK and Google's Default Media Receiver. Main thread only.
+ *
+ * A cast connects to the device and works out the ways to send the source ([CastSourcePlanner]) at
+ * the same time, then tries them in turn: one that fails to load, errors before it plays, or
+ * doesn't start within [START_TIMEOUT_MS] moves on to the next.
+ */
+internal class GoogleCastBackend private constructor(
+    private val context: Context,
+    private val planner: CastSourcePlanner,
+) : CastBackend {
     private val log = Logger.withTag("GoogleCast")
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val router = MediaRouter.getInstance(context)
     private val selector = MediaRouteSelector.Builder()
         .addControlCategory(
@@ -42,12 +60,24 @@ internal class GoogleCastBackend private constructor(private val context: Contex
     private val whenContextReady = mutableListOf<(CastContext) -> Unit>()
     private var discovering = false
 
-    private var targetDevice: CastDevice? = null
-    /** Media to load once the session to [targetDevice] is up. */
-    private var pendingMedia: CastMedia? = null
-    private var currentMedia: CastMedia? = null
-    private var mediaLoaded = false
+    /** One cast request: what was asked for, and how far it got. */
+    private inner class Attempt(val device: CastDevice, val requested: CastMedia) {
+        var plan: List<CastMedia>? = null
+        var session: CastSession? = null
+        var index = -1
+        var loaded = false
+        var started = false
+        val failures = mutableListOf<String>()
+        val current: CastMedia? get() = plan?.getOrNull(index)
+    }
+
+    private var attempt: Attempt? = null
+    private var planJob: Job? = null
     private var attachedClient: RemoteMediaClient? = null
+    private val startWatchdog = Runnable {
+        val running = attempt ?: return@Runnable
+        if (!running.started) nextAttempt(running, "did not start within ${START_TIMEOUT_MS / 1000} s")
+    }
 
     private val routerCallback = object : MediaRouter.Callback() {
         override fun onRouteAdded(router: MediaRouter, route: MediaRouter.RouteInfo) = refreshRoutes()
@@ -64,37 +94,59 @@ internal class GoogleCastBackend private constructor(private val context: Contex
     private val sessionListener = object : SessionManagerListener<CastSession> {
         override fun onSessionStarting(session: CastSession) = Unit
         override fun onSessionStarted(session: CastSession, sessionId: String) = onSessionReady(session)
-        override fun onSessionStartFailed(session: CastSession, error: Int) {
-            log.w { "Cast session failed to start: $error" }
-            if (pendingMedia != null) _state.value = CastState.Failed(targetDevice, CastFailure.Connection)
-            pendingMedia = null
-        }
+        override fun onSessionStartFailed(session: CastSession, error: Int) = onSessionFailed("session start failed: $error")
         override fun onSessionEnding(session: CastSession) = Unit
         override fun onSessionEnded(session: CastSession, error: Int) {
-            detachClient()
+            val running = attempt
             // Moving to another Cast device ends the old session first; the new one is still on its way.
-            if (pendingMedia != null) return
-            val wasCasting = _state.value.isCasting
-            currentMedia = null
-            mediaLoaded = false
-            _state.value = if (wasCasting && error != 0) {
-                CastState.Failed(targetDevice, CastFailure.Lost)
-            } else if (_state.value is CastState.Failed) {
-                _state.value
+            if (running != null && running.session == null) return
+            log.i { "Session ended (error $error)" }
+            detachClient()
+            main.removeCallbacks(startWatchdog)
+            attempt = null
+            _state.value = if (running != null && error != 0) {
+                CastState.Failed(running.device, CastFailure.Lost, "session ended: $error")
             } else {
                 CastState.Idle
             }
         }
         override fun onSessionResuming(session: CastSession, sessionId: String) = Unit
-        override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) = onSessionReady(session)
-        override fun onSessionResumeFailed(session: CastSession, error: Int) {
-            if (pendingMedia != null) _state.value = CastState.Failed(targetDevice, CastFailure.Connection)
-            pendingMedia = null
+        override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
+            val running = attempt
+            if (running?.session != null) {
+                // Back after a network blip: carry on with the same media.
+                running.session = session
+                session.remoteMediaClient?.let(::attachClient)
+                publishStatus()
+            } else {
+                onSessionReady(session)
+            }
         }
-        override fun onSessionSuspended(session: CastSession, reason: Int) = Unit
+        override fun onSessionResumeFailed(session: CastSession, error: Int) = onSessionFailed("session resume failed: $error")
+        override fun onSessionSuspended(session: CastSession, reason: Int) {
+            log.i { "Session suspended ($reason)" }
+            (_state.value as? CastState.Active)?.let { _state.value = it.copy(isBuffering = true) }
+        }
     }
 
-    private fun withContext(action: (CastContext) -> Unit) {
+    private fun onSessionFailed(detail: String) {
+        val running = attempt ?: return
+        if (running.session != null) return
+        log.w { detail }
+        fail(running, CastFailure.Connection, detail)
+    }
+
+    private fun fail(running: Attempt, failure: CastFailure, detail: String) {
+        if (attempt !== running) return
+        attempt = null
+        planJob?.cancel()
+        main.removeCallbacks(startWatchdog)
+        detachClient()
+        log.w { "Cast to ${running.device.name} failed: $detail" }
+        _state.value = CastState.Failed(running.device, failure, detail)
+    }
+
+    private fun withContext(onError: () -> Unit = {}, action: (CastContext) -> Unit) {
         castContext?.let { action(it); return }
         whenContextReady += action
         if (contextRequested) return
@@ -112,15 +164,13 @@ internal class GoogleCastBackend private constructor(private val context: Contex
                     log.w(error) { "Cast framework failed to start" }
                     contextRequested = false
                     whenContextReady.clear()
-                    if (pendingMedia != null) {
-                        pendingMedia = null
-                        _state.value = CastState.Failed(targetDevice, CastFailure.Connection)
-                    }
+                    onError()
                 }
         } catch (error: Throwable) {
             log.w(error) { "Cast framework failed to start" }
             contextRequested = false
             whenContextReady.clear()
+            onError()
         }
     }
 
@@ -153,20 +203,38 @@ internal class GoogleCastBackend private constructor(private val context: Contex
     }
 
     override fun cast(device: CastDevice, media: CastMedia) {
-        targetDevice = device
-        pendingMedia = media
-        mediaLoaded = false
+        val running = Attempt(device, media)
+        attempt = running
+        main.removeCallbacks(startWatchdog)
+        // The last media's status updates must not be read as this one's.
+        detachClient()
         _state.value = CastState.Connecting(device)
-        withContext { ctx ->
+        log.i { "Casting to ${device.name}" }
+
+        // Work out what to send while the TV connects.
+        planJob?.cancel()
+        planJob = scope.launch {
+            val plan = runCatching { planner.plan(media, CastProtocol.GoogleCast) }.getOrElse { emptyList() }
+            if (attempt !== running) return@launch
+            if (plan.isEmpty()) {
+                fail(running, CastFailure.Load, "nothing to send (the phone has no Wi-Fi address for its relay?)")
+                return@launch
+            }
+            running.plan = plan
+            running.session?.let { nextAttempt(running, null) }
+        }
+
+        withContext(onError = { fail(running, CastFailure.Connection, "Cast framework unavailable") }) { ctx ->
+            if (attempt !== running) return@withContext
             val session = ctx.sessionManager.currentCastSession
-            if (session != null && session.isConnected && router.selectedRoute.id == device.id) {
-                onSessionReady(session)
+            val sameDevice = session != null && session.isConnected && router.selectedRoute.id == device.id
+            if (sameDevice) {
+                onSessionReady(session!!)
                 return@withContext
             }
             val route = router.routes.firstOrNull { it.id == device.id }
             if (route == null) {
-                pendingMedia = null
-                _state.value = CastState.Failed(device, CastFailure.Connection)
+                fail(running, CastFailure.Connection, "device no longer on the network")
                 return@withContext
             }
             router.selectRoute(route)
@@ -174,25 +242,43 @@ internal class GoogleCastBackend private constructor(private val context: Contex
     }
 
     private fun onSessionReady(session: CastSession) {
-        val media = pendingMedia ?: return
-        pendingMedia = null
-        load(session, media)
+        val running = attempt ?: return
+        if (running.session != null) return
+        running.session = session
+        log.i { "Session to ${running.device.name} ready" }
+        if (running.plan != null) nextAttempt(running, null)
     }
 
-    private fun load(session: CastSession, media: CastMedia) {
-        val device = targetDevice
+    /** Loads the next way of sending the source, after [failure] of the one before (null to start). */
+    private fun nextAttempt(running: Attempt, failure: String?) {
+        if (attempt !== running) return
+        failure?.let {
+            running.failures += "${running.current?.mimeType}: $it"
+            log.w { "Attempt ${running.index + 1} failed: $it" }
+        }
+        val plan = running.plan ?: return
+        val session = running.session ?: return
+        running.index += 1
+        val media = plan.getOrNull(running.index)
+        if (media == null) {
+            fail(running, CastFailure.Load, running.failures.joinToString("; "))
+            return
+        }
         val client = session.remoteMediaClient
-        if (client == null || device == null) {
-            _state.value = CastState.Failed(device, CastFailure.Connection)
+        if (client == null) {
+            fail(running, CastFailure.Connection, "no media channel")
             return
         }
         attachClient(client)
-        currentMedia = media
-        mediaLoaded = false
+        running.loaded = false
+        running.started = false
+        if (running.index > 0) _state.value = CastState.Connecting(running.device)
+        log.i { "Attempt ${running.index + 1}/${plan.size}: ${media.mimeType}" }
+
         val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
             putString(MediaMetadata.KEY_TITLE, media.title)
             media.subtitle?.takeIf { it.isNotBlank() }?.let { putString(MediaMetadata.KEY_SUBTITLE, it) }
-            media.posterUrl?.takeIf { it.isNotBlank() }?.let { addImage(WebImage(Uri.parse(it))) }
+            media.posterUrl?.takeIf { it.startsWith("http") }?.let { addImage(WebImage(Uri.parse(it))) }
         }
         val info = MediaInfo.Builder(media.url)
             .setStreamType(if (media.isLive) MediaInfo.STREAM_TYPE_LIVE else MediaInfo.STREAM_TYPE_BUFFERED)
@@ -204,15 +290,21 @@ internal class GoogleCastBackend private constructor(private val context: Contex
             .setAutoplay(true)
             .setCurrentTime(if (media.isLive) 0L else media.startPositionMs.coerceAtLeast(0L))
             .build()
-        client.load(request).setResultCallback { result ->
-            if (currentMedia !== media) return@setResultCallback
-            if (result.status.isSuccess) {
-                mediaLoaded = true
-                publishStatus()
-            } else {
-                log.w { "Cast load failed: ${result.status.statusCode}" }
-                _state.value = CastState.Failed(device, CastFailure.Load)
+        val index = running.index
+        main.removeCallbacks(startWatchdog)
+        main.postDelayed(startWatchdog, START_TIMEOUT_MS)
+        try {
+            client.load(request).setResultCallback { result ->
+                if (attempt !== running || running.index != index) return@setResultCallback
+                if (result.status.isSuccess) {
+                    running.loaded = true
+                    publishStatus()
+                } else {
+                    nextAttempt(running, "load refused (${result.status.statusCode})")
+                }
             }
+        } catch (error: Exception) {
+            nextAttempt(running, "load threw ${error.javaClass.simpleName}")
         }
     }
 
@@ -233,31 +325,38 @@ internal class GoogleCastBackend private constructor(private val context: Contex
     }
 
     private fun publishStatus() {
+        val running = attempt ?: return
         val client = attachedClient ?: return
-        val device = targetDevice ?: return
-        val media = currentMedia ?: return
-        if (client.playerState == MediaStatus.PLAYER_STATE_IDLE && client.idleReason == MediaStatus.IDLE_REASON_ERROR) {
-            _state.value = CastState.Failed(device, CastFailure.Load)
+        val playerState = client.playerState
+        if (playerState == MediaStatus.PLAYER_STATE_IDLE && client.idleReason == MediaStatus.IDLE_REASON_ERROR) {
+            if (!running.started) {
+                nextAttempt(running, "receiver error (codec or address not supported)")
+            } else {
+                fail(running, CastFailure.Load, "receiver error during playback")
+            }
             return
         }
-        if (!mediaLoaded) return
+        if (!running.loaded) return
+        if (playerState == MediaStatus.PLAYER_STATE_PLAYING || playerState == MediaStatus.PLAYER_STATE_PAUSED) {
+            if (!running.started) {
+                running.started = true
+                main.removeCallbacks(startWatchdog)
+                log.i { "Playing on ${running.device.name} (attempt ${running.index + 1}, ${running.current?.mimeType})" }
+            }
+        }
         _state.value = CastState.Active(
-            device = device,
-            media = media,
+            device = running.device,
+            media = running.requested,
             isPlaying = client.isPlaying,
-            isBuffering = client.isBuffering || client.playerState == MediaStatus.PLAYER_STATE_LOADING,
+            isBuffering = client.isBuffering || playerState == MediaStatus.PLAYER_STATE_LOADING || !running.started,
             positionMs = client.approximateStreamPosition.coerceAtLeast(0L),
             durationMs = client.streamDuration.coerceAtLeast(0L),
         )
     }
 
     override fun replaceMedia(media: CastMedia) {
-        val session = castContext?.sessionManager?.currentCastSession
-        if (session == null || !session.isConnected) {
-            targetDevice?.let { cast(it, media) }
-            return
-        }
-        load(session, media)
+        val running = attempt ?: return
+        cast(running.device, media)
     }
 
     override fun play() {
@@ -270,12 +369,13 @@ internal class GoogleCastBackend private constructor(private val context: Contex
 
     override fun seekTo(positionMs: Long) {
         attachedClient?.seek(MediaSeekOptions.Builder().setPosition(positionMs.coerceAtLeast(0L)).build())
+        (_state.value as? CastState.Active)?.let { _state.value = it.copy(positionMs = positionMs.coerceAtLeast(0L)) }
     }
 
     override fun stop() {
-        pendingMedia = null
-        currentMedia = null
-        mediaLoaded = false
+        attempt = null
+        planJob?.cancel()
+        main.removeCallbacks(startWatchdog)
         detachClient()
         _state.value = CastState.Idle
         castContext?.sessionManager?.endCurrentSession(true)
@@ -286,11 +386,13 @@ internal class GoogleCastBackend private constructor(private val context: Contex
     }
 
     companion object {
+        private const val START_TIMEOUT_MS = 30_000L
+
         /** Null when Google Play services can't run Cast on this phone. */
-        fun createOrNull(context: Context): GoogleCastBackend? {
+        fun createOrNull(context: Context, planner: CastSourcePlanner): GoogleCastBackend? {
             val available = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
             if (available != ConnectionResult.SUCCESS) return null
-            return GoogleCastBackend(context)
+            return GoogleCastBackend(context, planner)
         }
     }
 }

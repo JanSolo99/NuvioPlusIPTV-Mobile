@@ -1,0 +1,125 @@
+name: Cast test APK
+
+# Builds an installable test APK of the Cast to TV work, with no repository secrets needed:
+# the cast unit tests run first, then a minified release build (so R8 is checked too), signed
+# with a throwaway key made for this run. It is the test app (com.nuvio.livetv.mobile.test,
+# "Nuvio + IPTV Test"), so it installs next to the normal app. Each run's key is new: uninstall
+# the previous test build before installing the next one.
+on:
+  push:
+    branches: ["ccr-9811ae14-piz5cz", "cast/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cast-test-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+          cache-dependency-path: vpn-android/native/go.sum
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Make sure CMake 3.22.1 is installed
+        run: |
+          if [ ! -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "cmake;3.22.1" || test "${PIPESTATUS[1]}" = 0
+          fi
+          "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --version
+
+      - name: Write app keys (optional secrets; empty is fine)
+        uses: ./.github/actions/app-keys
+        with:
+          backend_url: ${{ secrets.NUVIO_BACKEND_URL }}
+          backend_key: ${{ secrets.NUVIO_BACKEND_KEY }}
+          tmdb_api_key: ${{ secrets.TMDB_API_KEY }}
+
+      - name: Throwaway signing key
+        run: |
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/cast-test.jks" -alias casttest -keyalg RSA -keysize 2048 \
+            -validity 30 -storepass casttest -keypass casttest -dname "CN=Nuvio Cast Test" -noprompt
+          {
+            echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/cast-test.jks"
+            echo "NUVIO_RELEASE_STORE_PASSWORD=casttest"
+            echo "NUVIO_RELEASE_KEY_ALIAS=casttest"
+            echo "NUVIO_RELEASE_KEY_PASSWORD=casttest"
+          } >> local.properties
+
+      - name: Fit Gradle into the runner
+        run: |
+          chmod +x gradlew
+          sed -i -E 's/^org\.gradle\.jvmargs=.*/org.gradle.jvmargs=-Xmx6144M -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1024m/; s/^kotlin\.daemon\.jvmargs=.*/kotlin.daemon.jvmargs=-Xmx5120M/' gradle.properties
+          echo 'org.gradle.workers.max=3' >> gradle.properties
+
+      - name: Cast unit tests
+        run: |
+          ./gradlew :composeApp:testAndroidHostTest --tests 'com.nuvio.app.features.cast.*' \
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace
+
+      - name: Work out the version
+        id: ver
+        run: |
+          BASE=$(sed -nE 's/^[[:space:]]*MARKETING_VERSION[[:space:]]*=[[:space:]]*([^[:space:]#]+).*$/\1/p' iosApp/Configuration/Version.xcconfig | head -1)
+          MINUTES=$(( ($(date -u +%s) - 1767225600) / 60 ))
+          echo "name=${BASE%-beta}-cast.$MINUTES" >> "$GITHUB_OUTPUT"
+          echo "code=$MINUTES" >> "$GITHUB_OUTPUT"
+
+      - name: Build APK
+        env:
+          NAME: ${{ steps.ver.outputs.name }}
+          CODE: ${{ steps.ver.outputs.code }}
+        run: |
+          ./gradlew :androidApp:assembleFullRelease -Pnuvio.app.testBuild=true \
+            -Pnuvio.app.versionName="$NAME" -Pnuvio.app.versionCode="$CODE" --stacktrace
+
+      - name: Collect the APK
+        id: apk
+        env:
+          CODE: ${{ steps.ver.outputs.code }}
+        run: |
+          dir=androidApp/build/outputs/apk/full/release
+          ls -la "$dir"
+          apk=$(ls "$dir"/*arm64-v8a*.apk 2>/dev/null | head -n 1 || true)
+          [ -n "$apk" ] || apk=$(ls "$dir"/*.apk | head -n 1)
+          mkdir -p out
+          cp "$apk" "out/Nuvio-IPTV-Mobile-Cast-Test-$CODE-arm64.apk"
+          v7=$(ls "$dir"/*armeabi-v7a*.apk 2>/dev/null | head -n 1 || true)
+          [ -z "$v7" ] || cp "$v7" "out/Nuvio-IPTV-Mobile-Cast-Test-$CODE-armv7.apk"
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cast-test-apk-${{ steps.ver.outputs.code }}
+          path: out/*.apk
+          retention-days: 14
+
+      - name: Publish as a prerelease on this fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.ver.outputs.name }}
+          CODE: ${{ steps.ver.outputs.code }}
+        run: |
+          cat > out/notes.md <<EOF
+          Test build of **Cast to TV** from branch \`${GITHUB_REF_NAME}\` (commit ${GITHUB_SHA::7}).
+
+          - Installs as **Nuvio + IPTV Test**, next to your normal app.
+          - Signed with a one-off key: uninstall an earlier Cast test build before installing this one.
+          - Most phones want the **arm64** APK; very old ones the **armv7** one.
+          EOF
+          gh release create "cast-test-$CODE" out/*.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Cast to TV test $NAME" --notes-file out/notes.md --prerelease

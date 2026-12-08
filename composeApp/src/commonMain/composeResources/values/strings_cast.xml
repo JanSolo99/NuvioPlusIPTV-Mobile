@@ -4,7 +4,7 @@
     <string name="cast_panel_title">Cast to a TV</string>
     <string name="cast_searching">Looking for TVs on your Wi-Fi…</string>
     <string name="cast_no_devices">No TVs found yet. Make sure the phone and the TV are on the same Wi-Fi.</string>
-    <string name="cast_fire_tv_hint">Chromecast, Google TV and most smart TVs show up by themselves. Fire TV: install a free receiver app such as AirScreen or BubbleUPnP on it and open it, then it shows up here.</string>
+    <string name="cast_fire_tv_hint">Chromecast, Google TV and most smart TVs show up by themselves. Fire TV: install a free receiver app such as AirScreen or BubbleUPnP on it and open it, then it shows up here. Some formats (MKV, surround sound) only play on some TVs.</string>
     <string name="cast_protocol_google">Google Cast</string>
     <string name="cast_protocol_dlna">DLNA</string>
     <string name="cast_casting_to">Casting to %1$s</string>
@@ -16,5 +16,6 @@
     <string name="cast_failed_load">%1$s couldn't play this stream. Try another source.</string>
     <string name="cast_failed_lost">Lost the connection to %1$s.</string>
     <string name="cast_unknown_device">the TV</string>
-    <string name="cast_source_not_castable">This source plays through the phone, so it can't be sent to a TV. Pick another source to cast.</string>
+    <string name="cast_source_not_castable">This source can't be sent to a TV. Pick another source to cast.</string>
+    <string name="cast_party_active">Leave the watch party to cast to a TV.</string>
 </resources>

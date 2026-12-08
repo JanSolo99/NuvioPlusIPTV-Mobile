@@ -13,6 +13,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 actual fun platformCastEngine(): CastEngine? = AndroidCastEngine.takeIf { it.ensureStarted() }
 
@@ -42,6 +47,7 @@ internal object AndroidCastEngine : CastEngine {
     private var backends: List<CastBackend> = emptyList()
     private var googleCast: CastBackend? = null
     private var dlna: CastBackend? = null
+    private var relay: CastRelay? = null
     private val current = MutableStateFlow<CastBackend?>(null)
     private val backendsFlow = MutableStateFlow<List<CastBackend>>(emptyList())
 
@@ -55,12 +61,29 @@ internal object AndroidCastEngine : CastEngine {
     fun ensureStarted(): Boolean {
         if (backends.isNotEmpty()) return true
         val context = appContext ?: return false
-        googleCast = runCatching { GoogleCastBackend.createOrNull(context) }
+        val planner = CastSourcePlanner(
+            relay = CastRelay(localOpener = AndroidLocalSourceOpener(context)),
+            localTypeOf = { url -> runCatching { context.contentResolver.getType(android.net.Uri.parse(url)) }.getOrNull() },
+        )
+        relay = planner.relay
+        googleCast = runCatching { GoogleCastBackend.createOrNull(context, planner) }
             .onFailure { log.w(it) { "Google Cast is not available" } }
             .getOrNull()
-        dlna = DlnaBackend(context)
+        dlna = DlnaBackend(context.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager, planner)
         backends = listOfNotNull(googleCast, dlna)
         backendsFlow.value = backends
+        // The relay only runs while something is cast; it closes a few seconds after the cast ends
+        // (not at once, so moving to another TV doesn't drop it mid-start).
+        scope.launch {
+            state.map { it is CastState.Idle || it is CastState.Failed }
+                .distinctUntilChanged()
+                .collectLatest { idle ->
+                    if (idle) {
+                        delay(5_000L)
+                        relay?.shutdown()
+                    }
+                }
+        }
         return true
     }
 

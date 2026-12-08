@@ -45,6 +45,8 @@ import com.nuvio.app.features.streams.streamAddonInstanceId
 import com.nuvio.app.isIos
 import com.nuvio.app.features.cast.isCasting
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -224,7 +226,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         }
         val resolvedAutoEngine = resolvedAutoEngineState.value
 
-        if (playerSurfaceSourceUrl != null) {
+        // While a TV has the playback the phone's player is let go (see releaseLocalPlaybackForCast).
+        if (playerSurfaceSourceUrl != null && !castHoldsPlayback) {
             key(playbackKey, liveGeneration) {
                 val active = remember { mutableStateOf(true) }
                 DisposableEffect(Unit) {
@@ -392,7 +395,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     val isInPip = rememberIsInPictureInPicture()
     val partyState by PartyRepository.state.collectAsStateWithLifecycle()
     val partyActive = partyState.party != null
-    val castActive = castEngine?.state?.collectAsStateWithLifecycle()?.value?.isCasting == true
+    val castActive = rememberCastActive()
     val playerBadges = rememberPlayerBadges()
     LaunchedEffect(folded) {
         if (folded) {
@@ -935,4 +938,14 @@ private fun PlayerScreenRuntime.RenderCastPanel() {
         onStopCasting = { stopCasting() },
         onDismiss = { showCastPanel = false },
     )
+}
+
+/** Whether a cast is on, without recomposing for the TV's position updates. */
+@Composable
+private fun PlayerScreenRuntime.rememberCastActive(): Boolean {
+    val engine = castEngine ?: return false
+    val flow = remember(engine) {
+        engine.state.map { it.isCasting }.distinctUntilChanged()
+    }
+    return flow.collectAsStateWithLifecycle(engine.state.value.isCasting).value
 }

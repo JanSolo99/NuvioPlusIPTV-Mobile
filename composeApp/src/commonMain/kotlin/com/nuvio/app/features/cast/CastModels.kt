@@ -22,8 +22,10 @@ data class CastMedia(
     val headers: Map<String, String> = emptyMap(),
     val startPositionMs: Long = 0L,
     val isLive: Boolean = false,
+    /** A content type learned from the server, used instead of guessing from the address. */
+    val mimeOverride: String? = null,
 ) {
-    val mimeType: String get() = CastMediaSupport.guessMimeType(url, isLive)
+    val mimeType: String get() = mimeOverride ?: CastMediaSupport.guessMimeType(url, isLive)
 }
 
 enum class CastFailure {
@@ -46,7 +48,8 @@ sealed interface CastState {
         val positionMs: Long,
         val durationMs: Long,
     ) : CastState
-    data class Failed(val device: CastDevice?, val failure: CastFailure) : CastState
+    /** [detail] is for logs only (status codes, which attempt failed). */
+    data class Failed(val device: CastDevice?, val failure: CastFailure, val detail: String? = null) : CastState
 }
 
 val CastState.device: CastDevice?

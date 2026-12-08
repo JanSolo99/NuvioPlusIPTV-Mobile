@@ -209,6 +209,10 @@ internal class PlayerScreenRuntime(
     /** Casting to a TV; null where the platform has no casting. */
     val castEngine: com.nuvio.app.features.cast.CastEngine? = com.nuvio.app.features.cast.platformCastEngine()
     var showCastPanel by mutableStateOf(false)
+    /** The TV has the playback: the phone's player is released (its connection freed) until the cast ends. */
+    var castHoldsPlayback by mutableStateOf(false)
+    /** The TV's last position, to carry on from on the phone if the cast ends on the TV's side. */
+    var lastCastPositionMs: Long? = null
     var showSwitchEngineConfirm by mutableStateOf(false)
     var submitIntroSegmentType by mutableStateOf("intro")
     var submitIntroStartTimeStr by mutableStateOf("00:00")
