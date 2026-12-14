@@ -146,6 +146,8 @@ internal fun PlayerScreenRuntime.stopCasting() {
         ?.takeIf { !it.media.isLive && it.positionMs > 0L }
         ?.positionMs
         ?: lastCastPositionMs
+    // Stopped while a stand-in version was still being tried: the phone gets back the user's pick.
+    if (castRescueDevice != null) restoreOriginalCastSource()
     finishCastRescue(playing = false)
     engine.stop()
     showCastPanel = false
@@ -224,6 +226,7 @@ internal fun PlayerScreenRuntime.CastRuntimeEffects() {
     // Ended on the TV's side (its remote, another phone): the phone takes over, paused.
     LaunchedEffect(casting) {
         if (!casting && castHoldsPlayback && engine.state.value !is CastState.Failed && castRescueDevice == null) {
+            showCastToast(Res.string.cast_ended_on_tv)
             restoreLocalPlaybackAfterCast(lastCastPositionMs, play = false)
         }
     }

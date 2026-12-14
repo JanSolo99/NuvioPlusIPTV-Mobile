@@ -36,6 +36,18 @@ class CastFriendlinessTest {
     }
 
     @Test
+    fun heavyFilesScoreLower() {
+        val hour = 3_600_000L
+        val gb = 1_000_000_000L
+        assertEquals(-4, CastFriendliness.bitrateScore(60 * gb, 2 * hour)) // ~67 Mbit/s remux
+        assertEquals(-2, CastFriendliness.bitrateScore(20 * gb, 2 * hour)) // ~22 Mbit/s
+        assertEquals(0, CastFriendliness.bitrateScore(4 * gb, hour)) // ~9 Mbit/s
+        assertEquals(1, CastFriendliness.bitrateScore(2 * gb, hour)) // ~4 Mbit/s
+        assertEquals(0, CastFriendliness.bitrateScore(null, hour))
+        assertEquals(0, CastFriendliness.bitrateScore(2 * gb, 0L))
+    }
+
+    @Test
     fun playerCodecsScoreLikeNames() {
         val text = CastFriendliness.mediaInfoText("HEVC", "E-AC-3", listOf("DV", "HDR10"), 2160)
         assertEquals(CastFriendliness.score("HEVC EAC3 DoVi 2160p"), CastFriendliness.score(text))

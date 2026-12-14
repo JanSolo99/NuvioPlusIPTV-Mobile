@@ -218,6 +218,9 @@ internal class PlayerScreenRuntime(
     var castRescueNote by mutableStateOf<String?>(null)
     var castRescueJob: Job? = null
     var castRescueAttempts = 0
+    /** The version the user was watching before any were swapped in for the TV, and how it scored. */
+    var castRescueOriginal: Pair<com.nuvio.app.features.streams.StreamItem, String>? = null
+    var castRescueBaseScore = 0
     val castRescueTriedKeys = mutableSetOf<String>()
     var showSwitchEngineConfirm by mutableStateOf(false)
     var submitIntroSegmentType by mutableStateOf("intro")

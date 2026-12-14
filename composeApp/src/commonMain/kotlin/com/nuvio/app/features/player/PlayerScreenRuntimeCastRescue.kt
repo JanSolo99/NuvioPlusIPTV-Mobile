@@ -23,14 +23,17 @@ private const val CAST_RESCUE_MAX_ATTEMPTS = 3
 private const val CAST_RESCUE_POLL_COUNT = 30
 private const val CAST_RESCUE_POLL_INTERVAL_MS = 500L
 
-/** How well [stream] should play on a Chromecast; see [CastFriendliness]. */
-internal fun castFriendlinessOf(stream: StreamItem): Int = CastFriendliness.score(
+/**
+ * How well [stream] should play on a Chromecast; see [CastFriendliness]. With the running time
+ * ([durationMs]) a file's size also counts: very large files stall on a TV's Wi-Fi.
+ */
+internal fun castFriendlinessOf(stream: StreamItem, durationMs: Long? = null): Int = CastFriendliness.score(
     stream.name,
     stream.title,
     stream.description,
     stream.behaviorHints.filename,
     stream.playableDirectUrl?.substringBefore('?')?.substringAfterLast('/'),
-)
+) + CastFriendliness.bitrateScore(stream.behaviorHints.videoSize, durationMs)
 
 /**
  * The versions to try on a TV that couldn't play one scoring [failedScore], best first: only
@@ -42,12 +45,13 @@ internal fun castRescueCandidates(
     failedScore: Int,
     triedKeys: Set<String>,
     failedUrl: String?,
+    durationMs: Long? = null,
 ): List<StreamItem> = streams
     .asSequence()
     .filter { it.stalkerStream == null && it.serverTarget == null && it.externalUrl == null && it.ytId == null }
     .filter { stream -> stream.playerSourceIdentityKey()?.let { it !in triedKeys } ?: true }
     .filter { it.playableDirectUrl == null || it.playableDirectUrl != failedUrl }
-    .map { it to castFriendlinessOf(it) }
+    .map { it to castFriendlinessOf(it, durationMs) }
     .filter { (_, score) -> score > failedScore }
     .sortedByDescending { (_, score) -> score }
     .map { (stream, _) -> stream }
@@ -58,7 +62,9 @@ internal fun castRescueCandidates(
  * A TV that couldn't play the source (it refused it, or it never got going) gets the version of
  * the film or episode most likely to play there instead: the source list is searched again,
  * versions are ranked by [CastFriendliness], and the best is resolved and sent, resuming where
- * the TV was. Up to [CAST_RESCUE_MAX_ATTEMPTS] versions are tried before the phone takes over.
+ * the TV was. Each later failure moves on down the same ranking (versions better than the one
+ * the user picked), up to [CAST_RESCUE_MAX_ATTEMPTS] in all; then the phone takes over with the
+ * version the user picked.
  *
  * Returns false when there is nothing to try (a live channel, a source with no alternatives),
  * leaving the failure to be shown.
@@ -75,18 +81,20 @@ internal fun PlayerScreenRuntime.tryCastRescue(failed: CastState.Failed): Boolea
     val failedStream = activeStream
     val failedUrl = castSourceUrl
     failedStream?.playerSourceIdentityKey()?.let(castRescueTriedKeys::add)
-    // The name says what the version is; on the first try the phone's player also knows its codecs.
-    val failedScore = CastFriendliness.score(
-        failedStream?.name, failedStream?.title, failedStream?.description,
-        failedStream?.behaviorHints?.filename,
-        if (castRescueAttempts == 0) {
+    val durationMs = playbackSnapshot.durationMs.takeIf { it > 0L }
+    if (castRescueAttempts == 0) {
+        // The version the user picked: what the phone goes back to, and the bar the others must
+        // beat. Its name says what it is, and the phone's player also knows its codecs.
+        castRescueOriginal = failedStream?.let { stream -> activeSourceUrl.takeIf { it.isNotBlank() }?.let { stream to it } }
+        castRescueBaseScore = CastFriendliness.score(
+            failedStream?.name, failedStream?.title, failedStream?.description,
+            failedStream?.behaviorHints?.filename,
             CastFriendliness.mediaInfoText(
                 streamMediaInfo.videoCodec, streamMediaInfo.audioCodec, streamMediaInfo.hdr, streamMediaInfo.videoHeight,
-            )
-        } else {
-            null
-        },
-    )
+            ),
+        ) + CastFriendliness.bitrateScore(failedStream?.behaviorHints?.videoSize, durationMs)
+    }
+    val failedScore = castRescueBaseScore
     val resumeAtMs = lastCastPositionMs ?: 0L
     val season = activeSeasonNumber
     val episode = activeEpisodeNumber
@@ -118,6 +126,7 @@ internal fun PlayerScreenRuntime.tryCastRescue(failed: CastState.Failed): Boolea
                 failedScore = failedScore,
                 triedKeys = castRescueTriedKeys,
                 failedUrl = failedUrl,
+                durationMs = durationMs,
             )
             rescueLog.i { "${candidates.size} versions more likely to play on the TV" }
             for (candidate in candidates) {
@@ -134,7 +143,10 @@ internal fun PlayerScreenRuntime.tryCastRescue(failed: CastState.Failed): Boolea
                 if (ServerStreams.isServerSourceId(playable.addonId)) continue
 
                 castRescueAttempts++
-                rescueLog.i { "Sending ${playable.streamLabel} from ${playable.addonName} (score ${castFriendlinessOf(playable)})" }
+                rescueLog.i {
+                    "Sending ${playable.streamLabel.replace('\n', ' ')} from ${playable.addonName} " +
+                        "(score ${castFriendlinessOf(playable, durationMs)}, attempt $castRescueAttempts)"
+                }
                 playReplacementSource(playable, url, videoId)
                 activeInitialPositionMs = resumeAtMs
                 activeInitialProgressFraction = null
@@ -168,8 +180,22 @@ internal fun PlayerScreenRuntime.tryCastRescue(failed: CastState.Failed): Boolea
 internal fun PlayerScreenRuntime.endCastAfterFailure() {
     castRescueDevice = null
     castRescueNote = null
+    restoreOriginalCastSource()
     restoreLocalPlaybackAfterCast(lastCastPositionMs, play = true)
     castEngine?.stop()
+    castRescueOriginal = null
+}
+
+/**
+ * Puts back the version the user picked when another was swapped in for the TV and the cast
+ * is ending without it playing there: the phone plays what the user chose, not a stand-in.
+ */
+internal fun PlayerScreenRuntime.restoreOriginalCastSource() {
+    val (stream, url) = castRescueOriginal ?: return
+    val videoId = activeVideoId ?: return
+    if (activeSourceUrl == url) return
+    rescueLog.i { "Back to the version picked on the phone" }
+    playReplacementSource(stream, url, videoId)
 }
 
 /** Called when the TV plays, or the cast ends on purpose: the next failure starts a fresh search. */
@@ -186,5 +212,6 @@ internal fun PlayerScreenRuntime.finishCastRescue(playing: Boolean) {
     if (!playing) {
         castRescueAttempts = 0
         castRescueTriedKeys.clear()
+        castRescueOriginal = null
     }
 }

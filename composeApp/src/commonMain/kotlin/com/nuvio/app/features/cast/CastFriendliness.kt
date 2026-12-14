@@ -39,7 +39,7 @@ object CastFriendliness {
         feature("${START}mp4$END", 2),
         feature("$START(mkv|matroska)$END", -1),
         feature("${START}avi$END", -3),
-        feature("${START}remux$END", -2),
+        feature("${START}remux$END", -3),
         feature("$START(2160p|4k|uhd)$END", -2),
         feature("$START(1080p|720p)$END", 1),
         feature("${START}web[ .-]?(dl|rip)$END", 1),
@@ -50,6 +50,23 @@ object CastFriendliness {
         val text = texts.filterNotNull().joinToString(" ")
         if (text.isBlank()) return 0
         return features.sumOf { if (it.pattern.containsMatchIn(text)) it.score else 0 }
+    }
+
+    /**
+     * How heavy a file is for a TV's Wi-Fi, from its size over the running time: a stream above
+     * about 18 Mbit/s (remux territory) often can't keep up; one under 6 Mbit/s nearly always can.
+     * 0 when either is unknown.
+     */
+    fun bitrateScore(sizeBytes: Long?, durationMs: Long?): Int {
+        if (sizeBytes == null || sizeBytes <= 0L || durationMs == null || durationMs < 60_000L) return 0
+        val mbps = sizeBytes * 8.0 / (durationMs / 1000.0) / 1_000_000.0
+        return when {
+            mbps > 30 -> -4
+            mbps > 18 -> -2
+            mbps > 10 -> -1
+            mbps <= 6 -> 1
+            else -> 0
+        }
     }
 
     /**

@@ -20,6 +20,7 @@
     <string name="cast_rescue_trying">Trying a version your TV should play: %1$s</string>
     <string name="cast_rescue_playing">Playing a TV-friendly version: %1$s</string>
     <string name="cast_rescue_none">%1$s can't play this film or episode in any of the versions found. Back on your phone.</string>
+    <string name="cast_ended_on_tv">Casting stopped on the TV. Paused here on your phone.</string>
     <string name="cast_failed_lost">Lost the connection to %1$s.</string>
     <string name="cast_unknown_device">the TV</string>
     <string name="cast_source_not_castable">This source can't be sent to a TV. Pick another source to cast.</string>

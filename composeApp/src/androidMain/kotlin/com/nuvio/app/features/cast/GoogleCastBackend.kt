@@ -80,6 +80,8 @@ internal class GoogleCastBackend private constructor(
         var lastPositionMs = -1L
         var lastProgressAt = 0L
         var mediaError: String? = null
+        /** The connection to the TV dropped and hasn't come back yet. */
+        var suspended = false
         val failures = mutableListOf<String>()
         val current: CastMedia? get() = plan?.getOrNull(index)
     }
@@ -153,8 +155,11 @@ internal class GoogleCastBackend private constructor(
             main.removeCallbacks(startWatchdog)
             main.removeCallbacks(stallCheck)
             attempt = null
-            _state.value = if (running != null && error != 0) {
-                CastState.Failed(running.device, CastFailure.Lost, "session ended: $error")
+            // Stopped with the TV's remote (or another phone) after it was playing: an ordinary end,
+            // not a lost connection. Lost is a session that dropped, or ended before it ever played.
+            val lost = running != null && error != 0 && (running.suspended || !running.started)
+            _state.value = if (lost) {
+                CastState.Failed(running!!.device, CastFailure.Lost, "session ended: $error")
             } else {
                 CastState.Idle
             }
@@ -164,6 +169,7 @@ internal class GoogleCastBackend private constructor(
             val running = attempt
             if (running?.session != null) {
                 // Back after a network blip: carry on with the same media.
+                running.suspended = false
                 running.session = session
                 session.remoteMediaClient?.let(::attachClient)
                 publishStatus()
@@ -174,6 +180,7 @@ internal class GoogleCastBackend private constructor(
         override fun onSessionResumeFailed(session: CastSession, error: Int) = onSessionFailed("session resume failed: $error")
         override fun onSessionSuspended(session: CastSession, reason: Int) {
             log.i { "Session suspended ($reason)" }
+            attempt?.suspended = true
             (_state.value as? CastState.Active)?.let { _state.value = it.copy(isBuffering = true) }
         }
     }
