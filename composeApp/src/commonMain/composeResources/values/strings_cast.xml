@@ -14,6 +14,12 @@
     <string name="cast_live">Live</string>
     <string name="cast_failed_connection">Couldn't connect to %1$s.</string>
     <string name="cast_failed_load">%1$s couldn't play this stream. Try another source.</string>
+    <string name="cast_failed_stalled">%1$s couldn't keep this stream going. It may be too large for the TV's Wi-Fi, or a format the TV can't decode. Try a smaller source (1080p, H.264).</string>
+    <string name="cast_trying_another_way">Trying another way to play it on the TV (%1$d of %2$d)…</string>
+    <string name="cast_rescue_searching">The TV can't play this version. Looking for one it can…</string>
+    <string name="cast_rescue_trying">Trying a version your TV should play: %1$s</string>
+    <string name="cast_rescue_playing">Playing a TV-friendly version: %1$s</string>
+    <string name="cast_rescue_none">%1$s can't play this film or episode in any of the versions found. Back on your phone.</string>
     <string name="cast_failed_lost">Lost the connection to %1$s.</string>
     <string name="cast_unknown_device">the TV</string>
     <string name="cast_source_not_castable">This source can't be sent to a TV. Pick another source to cast.</string>

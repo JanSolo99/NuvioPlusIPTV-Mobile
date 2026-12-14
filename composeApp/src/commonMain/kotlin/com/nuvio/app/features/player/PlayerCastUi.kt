@@ -178,6 +178,8 @@ private fun CastDeviceRow(device: CastDevice, selected: Boolean, onClick: () -> 
 @Composable
 internal fun PlayerCastingOverlay(
     castState: CastState,
+    /** What is being done to get the TV playing, shown under the title; null for the usual text. */
+    status: String?,
     title: String,
     subtitle: String?,
     onTogglePlayback: () -> Unit,
@@ -268,14 +270,16 @@ internal fun PlayerCastingOverlay(
                 )
             }
 
-            if (active == null || active.isBuffering) {
+            if (active == null || active.isBuffering || status != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NuvioLoadingIndicator(color = Color.White, size = 18.dp)
-                    if (active != null) {
+                    val text = status ?: if (active != null) stringResource(Res.string.cast_buffering) else null
+                    if (text != null) {
                         Text(
-                            text = stringResource(Res.string.cast_buffering),
+                            text = text,
                             color = Color.White.copy(alpha = 0.7f),
                             style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }

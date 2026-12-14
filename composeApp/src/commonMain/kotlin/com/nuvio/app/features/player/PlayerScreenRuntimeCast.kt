@@ -87,7 +87,12 @@ internal fun PlayerScreenRuntime.castTo(device: CastDevice) {
         return
     }
     showCastPanel = false
-    castLog.i { "Cast ${if (media.isLive) "live" else "from ${media.startPositionMs} ms"} to ${device.name} (${device.protocol})" }
+    finishCastRescue(playing = false)
+    castLog.i {
+        "Cast ${if (media.isLive) "live" else "from ${media.startPositionMs} ms"} to ${device.name} (${device.protocol}); " +
+            "source ${media.mimeType}, ${streamMediaInfo.videoCodec ?: "?"} ${streamMediaInfo.videoHeight ?: "?"}p / " +
+            "${streamMediaInfo.audioCodec ?: "?"}, version score ${activeStream?.let(::castFriendlinessOf) ?: "?"}"
+    }
     releaseLocalPlaybackForCast(media)
     engine.cast(device, media)
 }
@@ -141,6 +146,7 @@ internal fun PlayerScreenRuntime.stopCasting() {
         ?.takeIf { !it.media.isLive && it.positionMs > 0L }
         ?.positionMs
         ?: lastCastPositionMs
+    finishCastRescue(playing = false)
     engine.stop()
     showCastPanel = false
     restoreLocalPlaybackAfterCast(resumeAtMs, play = true)
@@ -171,6 +177,14 @@ internal fun PlayerScreenRuntime.CastRuntimeEffects() {
         }
     }
 
+    // A replacement version that plays ends the search for one.
+    val tvPlaying by remember(engine) {
+        engine.state.map { it is CastState.Active && it.isPlaying && !it.isBuffering }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(false)
+    LaunchedEffect(tvPlaying) {
+        if (tvPlaying && castRescueDevice != null) finishCastRescue(playing = true)
+    }
+
     // A new source or channel picked on the phone goes to the TV.
     LaunchedEffect(castSourceUrl, casting) {
         if (!casting) return@LaunchedEffect
@@ -192,20 +206,24 @@ internal fun PlayerScreenRuntime.CastRuntimeEffects() {
     LaunchedEffect(failure) {
         val failed = failure ?: return@LaunchedEffect
         castLog.w { "Cast failed (${failed.failure}): ${failed.detail}" }
+        // A version the TV can play may be among the other sources: try that before giving up.
+        val rescuing = tryCastRescue(failed)
+        engine.clearFailure()
+        if (rescuing) return@LaunchedEffect
         val name = failed.device?.name ?: getString(Res.string.cast_unknown_device)
         val message = when (failed.failure) {
             CastFailure.Connection -> Res.string.cast_failed_connection
             CastFailure.Load -> Res.string.cast_failed_load
+            CastFailure.Stalled -> Res.string.cast_failed_stalled
             CastFailure.Lost -> Res.string.cast_failed_lost
         }
-        NuvioToastController.show(getString(message, name), durationMillis = 4000L)
-        engine.clearFailure()
-        restoreLocalPlaybackAfterCast(lastCastPositionMs, play = true)
+        NuvioToastController.show(getString(message, name), durationMillis = 5000L)
+        endCastAfterFailure()
     }
 
     // Ended on the TV's side (its remote, another phone): the phone takes over, paused.
     LaunchedEffect(casting) {
-        if (!casting && castHoldsPlayback && engine.state.value !is CastState.Failed) {
+        if (!casting && castHoldsPlayback && engine.state.value !is CastState.Failed && castRescueDevice == null) {
             restoreLocalPlaybackAfterCast(lastCastPositionMs, play = false)
         }
     }
@@ -216,6 +234,7 @@ internal fun PlayerScreenRuntime.CastRuntimeEffects() {
 
     DisposableEffect(engine) {
         onDispose {
+            castRescueJob?.cancel()
             engine.stopDiscovery()
             if (engine.state.value.isCasting) engine.stop()
         }

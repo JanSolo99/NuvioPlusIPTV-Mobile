@@ -31,15 +31,18 @@ data class CastMedia(
 enum class CastFailure {
     /** The TV could not be reached or refused the connection. */
     Connection,
-    /** The TV was reached but would not play the stream. */
+    /** The TV was reached but would not play the stream (a format or codec it can't decode). */
     Load,
+    /** The TV took the stream but it never got going, or froze for good (too slow, or it can't decode it). */
+    Stalled,
     /** The connection to the TV dropped. */
     Lost,
 }
 
 sealed interface CastState {
     data object Idle : CastState
-    data class Connecting(val device: CastDevice) : CastState
+    /** Starting on [device]; [attempt] counts the ways of sending the source tried so far, of [attempts]. */
+    data class Connecting(val device: CastDevice, val attempt: Int = 1, val attempts: Int = 1) : CastState
     data class Active(
         val device: CastDevice,
         val media: CastMedia,

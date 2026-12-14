@@ -213,6 +213,12 @@ internal class PlayerScreenRuntime(
     var castHoldsPlayback by mutableStateOf(false)
     /** The TV's last position, to carry on from on the phone if the cast ends on the TV's side. */
     var lastCastPositionMs: Long? = null
+    /** A TV that couldn't play the source is being sent a version it can: the TV, and what is shown meanwhile. */
+    var castRescueDevice by mutableStateOf<com.nuvio.app.features.cast.CastDevice?>(null)
+    var castRescueNote by mutableStateOf<String?>(null)
+    var castRescueJob: Job? = null
+    var castRescueAttempts = 0
+    val castRescueTriedKeys = mutableSetOf<String>()
     var showSwitchEngineConfirm by mutableStateOf(false)
     var submitIntroSegmentType by mutableStateOf("intro")
     var submitIntroStartTimeStr by mutableStateOf("00:00")

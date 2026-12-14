@@ -4,11 +4,13 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
 import co.touchlab.kermit.Logger
 import com.google.android.gms.cast.CastMediaControlIntent
+import com.google.android.gms.cast.MediaError
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
@@ -33,8 +35,12 @@ import kotlinx.coroutines.launch
  * Chromecast and Google TV through the Cast SDK and Google's Default Media Receiver. Main thread only.
  *
  * A cast connects to the device and works out the ways to send the source ([CastSourcePlanner]) at
- * the same time, then tries them in turn: one that fails to load, errors before it plays, or
- * doesn't start within [START_TIMEOUT_MS] moves on to the next.
+ * the same time, then tries them in turn: one the TV refuses or errors on moves on to the next.
+ *
+ * Playing means the TV's position actually moves, not just that it says it is playing: a TV that
+ * took the stream but never gets going within [START_TIMEOUT_MS], or freezes for [STALL_TIMEOUT_MS]
+ * later on, ends the cast as [CastFailure.Stalled] (another content type of the same file would
+ * stall the same way). Whenever a cast fails the TV's player is stopped, so it never spins on.
  */
 internal class GoogleCastBackend private constructor(
     private val context: Context,
@@ -67,6 +73,13 @@ internal class GoogleCastBackend private constructor(
         var index = -1
         var loaded = false
         var started = false
+        /** The TV's position when it first said it was playing, and when that was; -1 before. */
+        var playingFromMs = -1L
+        var playingSince = 0L
+        /** The last time the TV's position moved (or it was paused on purpose). */
+        var lastPositionMs = -1L
+        var lastProgressAt = 0L
+        var mediaError: String? = null
         val failures = mutableListOf<String>()
         val current: CastMedia? get() = plan?.getOrNull(index)
     }
@@ -76,7 +89,34 @@ internal class GoogleCastBackend private constructor(
     private var attachedClient: RemoteMediaClient? = null
     private val startWatchdog = Runnable {
         val running = attempt ?: return@Runnable
-        if (!running.started) nextAttempt(running, "did not start within ${START_TIMEOUT_MS / 1000} s")
+        if (running.started) return@Runnable
+        val why = "did not start within ${START_TIMEOUT_MS / 1000} s" + (running.mediaError?.let { " ($it)" } ?: "")
+        if (running.loaded) {
+            // The TV has the stream but can't get it going: too slow, not seekable to the resume
+            // point, or a codec it can't decode. The same file under another content type won't help.
+            running.failures += "${running.current?.mimeType}: $why"
+            fail(running, CastFailure.Stalled, running.failures.joinToString("; "))
+        } else {
+            nextAttempt(running, why)
+        }
+    }
+
+    /** Every two seconds while casting: a TV that took the stream and then froze ends the cast. */
+    private val stallCheck = object : Runnable {
+        override fun run() {
+            val running = attempt ?: return
+            val index = running.index
+            publishStatus()
+            // A failure or the next attempt took over (and rescheduled this check itself).
+            if (attempt !== running || running.index != index) return
+            if (running.started && SystemClock.elapsedRealtime() - running.lastProgressAt > STALL_TIMEOUT_MS) {
+                running.failures += "${running.current?.mimeType}: froze for ${STALL_TIMEOUT_MS / 1000} s" +
+                    (running.mediaError?.let { " ($it)" } ?: "")
+                fail(running, CastFailure.Stalled, running.failures.joinToString("; "))
+                return
+            }
+            main.postDelayed(this, STALL_CHECK_MS)
+        }
     }
 
     private val routerCallback = object : MediaRouter.Callback() {
@@ -87,6 +127,14 @@ internal class GoogleCastBackend private constructor(
 
     private val clientCallback = object : RemoteMediaClient.Callback() {
         override fun onStatusUpdated() = publishStatus()
+
+        // The receiver's own reason (e.g. 104: format not supported), for the log and the failure.
+        override fun onMediaError(error: MediaError) {
+            val running = attempt ?: return
+            running.mediaError = "receiver error ${error.detailedErrorCode ?: "?"}" +
+                (error.reason?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
+            log.w { "Attempt ${running.index + 1}: ${running.mediaError} (${error.type})" }
+        }
     }
 
     private val progressListener = RemoteMediaClient.ProgressListener { _, _ -> publishStatus() }
@@ -103,6 +151,7 @@ internal class GoogleCastBackend private constructor(
             log.i { "Session ended (error $error)" }
             detachClient()
             main.removeCallbacks(startWatchdog)
+            main.removeCallbacks(stallCheck)
             attempt = null
             _state.value = if (running != null && error != 0) {
                 CastState.Failed(running.device, CastFailure.Lost, "session ended: $error")
@@ -141,6 +190,9 @@ internal class GoogleCastBackend private constructor(
         attempt = null
         planJob?.cancel()
         main.removeCallbacks(startWatchdog)
+        main.removeCallbacks(stallCheck)
+        // Stop the TV's player, or it keeps spinning on a stream that will never play.
+        attachedClient?.let { client -> runCatching { client.stop() } }
         detachClient()
         log.w { "Cast to ${running.device.name} failed: $detail" }
         _state.value = CastState.Failed(running.device, failure, detail)
@@ -206,6 +258,7 @@ internal class GoogleCastBackend private constructor(
         val running = Attempt(device, media)
         attempt = running
         main.removeCallbacks(startWatchdog)
+        main.removeCallbacks(stallCheck)
         // The last media's status updates must not be read as this one's.
         detachClient()
         _state.value = CastState.Connecting(device)
@@ -253,8 +306,9 @@ internal class GoogleCastBackend private constructor(
     private fun nextAttempt(running: Attempt, failure: String?) {
         if (attempt !== running) return
         failure?.let {
-            running.failures += "${running.current?.mimeType}: $it"
-            log.w { "Attempt ${running.index + 1} failed: $it" }
+            val why = it + (running.mediaError?.let { error -> " ($error)" } ?: "")
+            running.failures += "${running.current?.mimeType}: $why"
+            log.w { "Attempt ${running.index + 1} failed: $why" }
         }
         val plan = running.plan ?: return
         val session = running.session ?: return
@@ -272,7 +326,10 @@ internal class GoogleCastBackend private constructor(
         attachClient(client)
         running.loaded = false
         running.started = false
-        if (running.index > 0) _state.value = CastState.Connecting(running.device)
+        running.playingFromMs = -1L
+        running.lastPositionMs = -1L
+        running.mediaError = null
+        if (running.index > 0) _state.value = CastState.Connecting(running.device, running.index + 1, plan.size)
         log.i { "Attempt ${running.index + 1}/${plan.size}: ${media.mimeType}" }
 
         val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
@@ -293,6 +350,8 @@ internal class GoogleCastBackend private constructor(
         val index = running.index
         main.removeCallbacks(startWatchdog)
         main.postDelayed(startWatchdog, START_TIMEOUT_MS)
+        main.removeCallbacks(stallCheck)
+        main.postDelayed(stallCheck, STALL_CHECK_MS)
         try {
             client.load(request).setResultCallback { result ->
                 if (attempt !== running || running.index != index) return@setResultCallback
@@ -337,19 +396,42 @@ internal class GoogleCastBackend private constructor(
             return
         }
         if (!running.loaded) return
-        if (playerState == MediaStatus.PLAYER_STATE_PLAYING || playerState == MediaStatus.PLAYER_STATE_PAUSED) {
-            if (!running.started) {
-                running.started = true
-                main.removeCallbacks(startWatchdog)
-                log.i { "Playing on ${running.device.name} (attempt ${running.index + 1}, ${running.current?.mimeType})" }
+        val now = SystemClock.elapsedRealtime()
+        val positionMs = client.approximateStreamPosition.coerceAtLeast(0L)
+        if (!running.started) {
+            if (playerState == MediaStatus.PLAYER_STATE_PLAYING) {
+                if (running.playingFromMs < 0L) {
+                    running.playingFromMs = positionMs
+                    running.playingSince = now
+                }
+                // Really playing: the picture moves. A live stream whose position the TV doesn't
+                // report counts once it has said "playing" for a few seconds without buffering.
+                val moved = positionMs - running.playingFromMs >= START_PROGRESS_MS
+                val liveSteady = running.current?.isLive == true && now - running.playingSince >= LIVE_STEADY_MS
+                if (moved || liveSteady) {
+                    running.started = true
+                    running.lastPositionMs = positionMs
+                    running.lastProgressAt = now
+                    main.removeCallbacks(startWatchdog)
+                    log.i { "Playing on ${running.device.name} (attempt ${running.index + 1}, ${running.current?.mimeType})" }
+                }
+            } else {
+                running.playingFromMs = -1L
             }
+        } else {
+            val paused = playerState == MediaStatus.PLAYER_STATE_PAUSED || playerState == MediaStatus.PLAYER_STATE_IDLE
+            val moved = kotlin.math.abs(positionMs - running.lastPositionMs) >= 500L
+            if (paused || moved || (running.current?.isLive == true && playerState == MediaStatus.PLAYER_STATE_PLAYING)) {
+                running.lastProgressAt = now
+            }
+            running.lastPositionMs = positionMs
         }
         _state.value = CastState.Active(
             device = running.device,
             media = running.requested,
             isPlaying = client.isPlaying,
             isBuffering = client.isBuffering || playerState == MediaStatus.PLAYER_STATE_LOADING || !running.started,
-            positionMs = client.approximateStreamPosition.coerceAtLeast(0L),
+            positionMs = positionMs,
             durationMs = client.streamDuration.coerceAtLeast(0L),
         )
     }
@@ -376,6 +458,7 @@ internal class GoogleCastBackend private constructor(
         attempt = null
         planJob?.cancel()
         main.removeCallbacks(startWatchdog)
+        main.removeCallbacks(stallCheck)
         detachClient()
         _state.value = CastState.Idle
         castContext?.sessionManager?.endCurrentSession(true)
@@ -386,7 +469,14 @@ internal class GoogleCastBackend private constructor(
     }
 
     companion object {
-        private const val START_TIMEOUT_MS = 30_000L
+        /** From sending the stream until it must be playing. */
+        private const val START_TIMEOUT_MS = 25_000L
+        /** How long a stream that was playing may stay frozen. */
+        private const val STALL_TIMEOUT_MS = 35_000L
+        private const val STALL_CHECK_MS = 2_000L
+        /** How far the TV's position must move to count as playing. */
+        private const val START_PROGRESS_MS = 1_500L
+        private const val LIVE_STEADY_MS = 4_000L
 
         /** Null when Google Play services can't run Cast on this phone. */
         fun createOrNull(context: Context, planner: CastSourcePlanner): GoogleCastBackend? {

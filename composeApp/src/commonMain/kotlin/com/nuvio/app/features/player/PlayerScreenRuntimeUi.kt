@@ -906,10 +906,22 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
 @Composable
 private fun PlayerScreenRuntime.RenderCastingOverlay(modifier: Modifier) {
     val engine = castEngine ?: return
-    val castState by engine.state.collectAsStateWithLifecycle()
+    val engineState by engine.state.collectAsStateWithLifecycle()
+    // While another version is looked for, the TV is still the one being cast to.
+    val rescueDevice = castRescueDevice
+    val castState = if (!engineState.isCasting && rescueDevice != null) {
+        com.nuvio.app.features.cast.CastState.Connecting(rescueDevice)
+    } else {
+        engineState
+    }
     if (!castState.isCasting) return
+    val connecting = castState as? com.nuvio.app.features.cast.CastState.Connecting
+    val status = castRescueNote ?: connecting?.takeIf { it.attempt > 1 }?.let {
+        org.jetbrains.compose.resources.stringResource(Res.string.cast_trying_another_way, it.attempt, it.attempts)
+    }
     PlayerCastingOverlay(
         castState = castState,
+        status = status,
         title = liveTitleOr(title),
         subtitle = currentCastMedia()?.subtitle,
         onTogglePlayback = { toggleCastPlayback() },
