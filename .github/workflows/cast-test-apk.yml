@@ -2,9 +2,9 @@ name: Cast test APK
 
 # Builds an installable test APK of the Cast to TV work, with no repository secrets needed:
 # the cast unit tests run first, then a minified release build (so R8 is checked too), signed
-# with a throwaway key made for this run. It is the test app (com.nuvio.livetv.mobile.test,
-# "Nuvio + IPTV Test"), so it installs next to the normal app. Each run's key is new: uninstall
-# the previous test build before installing the next one.
+# with the fork's permanent test key (secrets CAST_TEST_*), so each test build installs over the
+# last and keeps its setup; without it, the release key, or else a throwaway key for this run. It
+# is the test app (com.nuvio.livetv.mobile.test, "Nuvio + IPTV Test"), next to the normal app.
 on:
   push:
     branches: ["ccr-9811ae14-piz5cz", "cast/**"]
@@ -75,15 +75,29 @@ jobs:
         env:
           LIVETV_APP_KEY: ${{ secrets.LIVETV_APP_KEY }}
 
-      # The real release key when this repository has it (same signature as your normal builds),
-      # otherwise a throwaway key made for this run.
+      # The permanent test key when this repository has it (every test build installs over the
+      # last), else the release key, else a throwaway key made for this run.
       - name: Signing key
         env:
+          TEST_KEYSTORE_BASE64: ${{ secrets.CAST_TEST_KEYSTORE_BASE64 }}
+          TEST_PASSWORD: ${{ secrets.CAST_TEST_KEYSTORE_PASSWORD }}
+          TEST_ALIAS: ${{ secrets.CAST_TEST_KEY_ALIAS }}
           KEYSTORE_BASE64: ${{ secrets.NUVIO_RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.NUVIO_RELEASE_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.NUVIO_RELEASE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.NUVIO_RELEASE_KEY_PASSWORD }}
         run: |
+          if [ -n "$TEST_KEYSTORE_BASE64" ]; then
+            printf '%s' "$TEST_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/cast-test.jks"
+            {
+              echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/cast-test.jks"
+              echo "NUVIO_RELEASE_STORE_PASSWORD=$TEST_PASSWORD"
+              echo "NUVIO_RELEASE_KEY_ALIAS=${TEST_ALIAS:-casttest}"
+              echo "NUVIO_RELEASE_KEY_PASSWORD=$TEST_PASSWORD"
+            } >> local.properties
+            echo "Signed with the permanent test key."
+            exit 0
+          fi
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
             {
@@ -167,7 +181,7 @@ jobs:
           Test build of **Cast to TV** from branch \`${GITHUB_REF_NAME}\` (commit ${GITHUB_SHA::7}).
 
           - Installs as **Nuvio + IPTV Test**, next to your normal app.
-          - Signed with a one-off key: uninstall an earlier Cast test build before installing this one.
+          - Signed with the fork's test key when it has one: installs over the last test build.
           - Most phones want the **arm64** APK; very old ones the **armv7** one.
           EOF
           if [ -n "$MISSING" ]; then
