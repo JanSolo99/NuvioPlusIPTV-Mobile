@@ -18,6 +18,7 @@ import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.MediaSeekOptions
 import com.google.android.gms.cast.MediaStatus
+import com.google.android.gms.cast.MediaTrack
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
@@ -25,6 +26,7 @@ import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.images.WebImage
+import com.nuvio.app.features.player.SubtitleLanguageMatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -90,6 +92,11 @@ internal class GoogleCastBackend private constructor(
         var mediaError: String? = null
         /** The connection to the TV dropped and hasn't come back yet. */
         var suspended = false
+        /** The caption track to show, kept across retries; one of [SIDELOADED_CAPTION_BASE]'s IDs or the TV's. */
+        var caption: Long? = requested.tracks.subtitleIndex
+            .takeIf { it in requested.tracks.subtitles.indices }?.let { SIDELOADED_CAPTION_BASE + it }
+        /** An embedded subtitle language was looked for among the TV's text tracks. */
+        var captionMatched = false
         val failures = mutableListOf<String>()
         val route get() = plan?.getOrNull(index)
         val current get() = route?.media
@@ -306,7 +313,9 @@ internal class GoogleCastBackend private constructor(
             if (attempt !== running) return@launch
             running.probe = vod
             running.plan = if (vod == null) plan.map { Route(it) } else buildList {
+                // The TV plays the file's default audio track. Repackaging on the phone sends only the chosen one.
                 val preferred = vod.tracks.preferred()
+                    ?: CastConversion.Remux.takeIf { vod.audioMismatch && vod.copyTimeline != null }
                 if (preferred == null) add(Route(plan.first()))
                 if (vod.copyTimeline != null && preferred != CastConversion.Video) {
                     add(Route(media, preferred ?: CastConversion.Remux))
@@ -408,6 +417,17 @@ internal class GoogleCastBackend private constructor(
             media.subtitle?.takeIf { it.isNotBlank() }?.let { putString(MediaMetadata.KEY_SUBTITLE, it) }
             media.posterUrl?.takeIf { it.startsWith("http") }?.let { addImage(WebImage(Uri.parse(it))) }
         }
+        // Add-on subtitles go through the relay, converted to WebVTT, so the TV can switch them.
+        val captions = if (media.isLive) emptyList() else media.tracks.subtitles.mapIndexedNotNull { i, sub ->
+            val url = planner.relay.captionUrl(sub.url) ?: return@mapIndexedNotNull null
+            MediaTrack.Builder(SIDELOADED_CAPTION_BASE + i, MediaTrack.TYPE_TEXT)
+                .setSubtype(MediaTrack.SUBTYPE_SUBTITLES)
+                .setContentId(url)
+                .setContentType("text/vtt")
+                .setName(sub.label)
+                .apply { sub.language.takeIf { it.isNotBlank() && it != "und" }?.let(::setLanguage) }
+                .build()
+        }
         val info = MediaInfo.Builder(media.url)
             .setStreamType(if (media.isLive) MediaInfo.STREAM_TYPE_LIVE else MediaInfo.STREAM_TYPE_BUFFERED)
             .setContentType(media.mimeType)
@@ -417,12 +437,16 @@ internal class GoogleCastBackend private constructor(
                     setHlsSegmentFormat(HlsSegmentFormat.FMP4)
                     setHlsVideoSegmentFormat(HlsVideoSegmentFormat.FMP4)
                 }
+                if (captions.isNotEmpty()) setMediaTracks(captions)
             }
             .build()
         val request = MediaLoadRequestData.Builder()
             .setMediaInfo(info)
             .setAutoplay(true)
             .setCurrentTime(if (media.isLive) 0L else media.startPositionMs.coerceAtLeast(0L))
+            .apply {
+                running.caption?.takeIf { id -> captions.any { it.id == id } }?.let { setActiveTrackIds(longArrayOf(it)) }
+            }
             .build()
         main.removeCallbacks(startWatchdog)
         main.postDelayed(startWatchdog, running.timeoutMs)
@@ -503,6 +527,22 @@ internal class GoogleCastBackend private constructor(
             }
             running.lastPositionMs = positionMs
         }
+        // Text tracks as the TV knows them: the phone's add-on subtitles and any the stream carries.
+        val captions = client.mediaInfo?.mediaTracks.orEmpty()
+            .filter { it.type == MediaTrack.TYPE_TEXT }
+            .map { CastCaption(it.id, it.name?.takeIf(String::isNotBlank) ?: it.language ?: "#${it.id}", it.language) }
+        val activeIds = client.mediaStatus?.activeTrackIds ?: LongArray(0)
+        val language = running.requested.tracks.captionLanguage
+        if (running.started && !running.captionMatched && captions.isNotEmpty()) {
+            running.captionMatched = true
+            if (running.caption == null && language != null) {
+                captions.firstOrNull { it.id < SIDELOADED_CAPTION_BASE && SubtitleLanguageMatching.matchesLanguageCode(it.language, language) }
+                    ?.let { match ->
+                        running.caption = match.id
+                        client.setActiveMediaTracks(captionTrackIds(activeIds, captions, match.id))
+                    }
+            }
+        }
         _state.value = CastState.Active(
             device = running.device,
             media = running.requested,
@@ -511,6 +551,9 @@ internal class GoogleCastBackend private constructor(
             isBuffering = client.isBuffering || playerState == MediaStatus.PLAYER_STATE_LOADING || !running.started,
             positionMs = if (!running.started && positionMs == 0L) running.resumeMs else positionMs,
             durationMs = client.streamDuration.coerceAtLeast(0L),
+            audioSelectable = running.probe != null && !running.requested.isLive && running.requested.tracks.audio.size > 1,
+            captions = captions,
+            activeCaption = activeIds.firstOrNull { id -> captions.any { it.id == id } },
         )
     }
 
@@ -530,6 +573,16 @@ internal class GoogleCastBackend private constructor(
     override fun seekTo(positionMs: Long) {
         attachedClient?.seek(MediaSeekOptions.Builder().setPosition(positionMs.coerceAtLeast(0L)).build())
         (_state.value as? CastState.Active)?.let { _state.value = it.copy(positionMs = positionMs.coerceAtLeast(0L)) }
+    }
+
+    override fun selectCaption(id: Long?) {
+        val running = attempt ?: return
+        val client = attachedClient ?: return
+        val active = _state.value as? CastState.Active ?: return
+        running.caption = id
+        running.captionMatched = true
+        client.setActiveMediaTracks(captionTrackIds(client.mediaStatus?.activeTrackIds ?: LongArray(0), active.captions, id))
+        _state.value = active.copy(activeCaption = id)
     }
 
     override fun stop() {

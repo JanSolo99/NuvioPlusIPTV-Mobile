@@ -28,4 +28,6 @@
     <string name="cast_convert_video">Converting video on your phone · Higher battery use</string>
     <string name="cast_convert_audio">Converting audio on your phone</string>
     <string name="cast_remux">Repackaging video on your phone</string>
+    <string name="cast_audio">Audio</string>
+    <string name="cast_captions_off">Captions off</string>
 </resources>

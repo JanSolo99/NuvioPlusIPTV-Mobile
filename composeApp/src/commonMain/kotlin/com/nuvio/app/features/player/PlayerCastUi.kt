@@ -27,11 +27,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -185,6 +190,10 @@ internal fun PlayerCastingOverlay(
     subtitle: String?,
     onTogglePlayback: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    /** An index into the cast media's audio tracks. */
+    onSelectAudio: (Int) -> Unit,
+    /** A caption track ID from [CastState.Active.captions], or null for none. */
+    onSelectCaption: (Long?) -> Unit,
     onOpenDevices: () -> Unit,
     onStopCasting: () -> Unit,
     onBack: () -> Unit,
@@ -364,10 +373,85 @@ internal fun PlayerCastingOverlay(
                         }
                     }
                 }
+                CastTrackButtons(active, onSelectAudio, onSelectCaption)
             }
 
             Spacer(Modifier.height(4.dp))
             PlayerDialogButton(label = stringResource(Res.string.cast_stop), onClick = onStopCasting)
+        }
+    }
+}
+
+/** Audio and caption pickers for the TV, shown only when there is something to choose. */
+@Composable
+private fun CastTrackButtons(
+    active: CastState.Active,
+    onSelectAudio: (Int) -> Unit,
+    onSelectCaption: (Long?) -> Unit,
+) {
+    val tracks = active.media.tracks
+    val audio = tracks.audio.takeIf { active.audioSelectable }.orEmpty()
+    val captions = active.captions
+    if (audio.isEmpty() && captions.isEmpty()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (audio.isNotEmpty()) {
+            CastTrackMenu(
+                icon = Icons.Rounded.GraphicEq,
+                label = audio.getOrNull(tracks.audioIndex)?.label ?: stringResource(Res.string.cast_audio),
+                options = audio.mapIndexed { i, track -> i to track.label },
+                selected = tracks.audioIndex,
+                onSelect = onSelectAudio,
+            )
+        }
+        if (captions.isNotEmpty()) {
+            val off = stringResource(Res.string.cast_captions_off)
+            CastTrackMenu(
+                icon = Icons.Rounded.ClosedCaption,
+                label = captions.firstOrNull { it.id == active.activeCaption }?.label ?: off,
+                options = listOf<Pair<Long?, String>>(null to off) + captions.map { it.id to it.label },
+                selected = active.activeCaption,
+                onSelect = onSelectCaption,
+            )
+        }
+    }
+}
+
+@Composable
+private fun <T> CastTrackMenu(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.White.copy(alpha = 0.12f))
+                .clickable { open = true }
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .widthIn(max = 200.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (value, text) ->
+                DropdownMenuItem(
+                    text = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = {
+                        if (value == selected) Icon(Icons.Rounded.Check, contentDescription = null) else Spacer(Modifier.size(24.dp))
+                    },
+                    onClick = {
+                        open = false
+                        if (value != selected) onSelect(value)
+                    },
+                )
+            }
         }
     }
 }

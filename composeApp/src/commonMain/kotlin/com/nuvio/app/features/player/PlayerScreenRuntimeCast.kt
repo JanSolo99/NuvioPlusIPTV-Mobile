@@ -8,11 +8,15 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.features.cast.CastAudio
 import com.nuvio.app.features.cast.CastDevice
 import com.nuvio.app.features.cast.CastFailure
 import com.nuvio.app.features.cast.CastMedia
 import com.nuvio.app.features.cast.CastMediaSupport
 import com.nuvio.app.features.cast.CastState
+import com.nuvio.app.features.cast.CastSubtitle
+import com.nuvio.app.features.cast.CastTrackSelection
+import com.nuvio.app.features.cast.SIDELOADED_CAPTION_BASE
 import com.nuvio.app.features.cast.CastVideoHint
 import com.nuvio.app.features.cast.isCasting
 import com.nuvio.app.features.servers.ServerStreams
@@ -63,6 +67,44 @@ internal fun PlayerScreenRuntime.currentCastMedia(startPositionMs: Long = curren
                 videoBitrate?.toLong() ?: 0L, hdr.isNotEmpty() || (bitDepth ?: 0) > 8,
             )
         },
+        tracks = castTrackSelection(),
+    )
+}
+
+/** The phone's audio track and subtitle, so the TV plays the same ones. */
+private fun PlayerScreenRuntime.castTrackSelection(): CastTrackSelection {
+    val audio = audioTracks
+    val audioIndex = audio.indexOfFirst { it.index == selectedAudioIndex }
+        .takeIf { it >= 0 } ?: audio.indexOfFirst { it.isSelected }
+    val addon = visibleAddonSubtitles.take(MAX_CAST_SUBTITLES)
+    val selectedAddon = selectedAddonSubtitle
+    val embedded = if (selectedAddon == null) subtitleTracks.firstOrNull { it.index == selectedSubtitleIndex } else null
+    return CastTrackSelection(
+        audio = audio.map { CastAudio(it.label, it.language) },
+        audioIndex = audioIndex,
+        subtitles = addon.map { CastSubtitle(it.label ?: it.display, it.language, it.url) },
+        subtitleIndex = selectedAddon?.let { selected -> addon.indexOfFirst { it.url == selected.url } } ?: -1,
+        captionLanguage = embedded?.language?.takeIf { it.isNotBlank() },
+    )
+}
+
+/** A TV load request with many sideloaded tracks is slow to answer; the first ones are the useful ones. */
+private const val MAX_CAST_SUBTITLES = 30
+
+/** Switches the TV to audio track [index]: the phone repackages the video with it and reloads where the TV was. */
+internal fun PlayerScreenRuntime.castSelectAudio(index: Int) {
+    val engine = castEngine ?: return
+    val active = engine.state.value as? CastState.Active ?: return
+    val tracks = active.media.tracks
+    if (!active.audioSelectable || index == tracks.audioIndex || index !in tracks.audio.indices) return
+    // Keep the captions the TV shows now. Only the phone's own sideloaded ones survive a reload.
+    val caption = active.activeCaption?.minus(SIDELOADED_CAPTION_BASE)?.toInt()?.takeIf { it in tracks.subtitles.indices }
+    castLog.i { "Switching cast audio to track ${index + 1} of ${tracks.audio.size} at ${active.positionMs} ms" }
+    engine.replaceMedia(
+        active.media.copy(
+            startPositionMs = active.positionMs,
+            tracks = tracks.copy(audioIndex = index, explicitAudio = true, subtitleIndex = caption ?: -1, captionLanguage = null),
+        ),
     )
 }
 

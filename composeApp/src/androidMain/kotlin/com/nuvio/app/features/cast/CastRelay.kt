@@ -63,6 +63,33 @@ internal class CastRelay(
 
     @Volatile private var vod: Pair<String, CastVodSession>? = null
 
+    private val captions = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Keep add-on tokens on the phone. Fetch only the selected track and never send video headers. */
+    fun captionUrl(url: String): String? {
+        if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return null
+        val host = lanAddress() ?: return null
+        val port = ensureStarted() ?: return null
+        val id = "cc-" + java.util.UUID.randomUUID()
+        captions[id] = url
+        return "http://$host:$port/$secret/$id/captions.vtt"
+    }
+
+    private fun openCaption(url: String): LocalSource? {
+        val call = http.newCall(Request.Builder().url(url).build())
+        call.timeout().timeout(10, TimeUnit.SECONDS)
+        val bytes = call.execute().use { response ->
+            if (!response.isSuccessful) return null
+            val body = response.body ?: return null
+            val limit = 4L * 1024 * 1024
+            if (body.contentLength() > limit || body.source().request(limit + 1)) return null
+            castWebVtt(body.string(), url) ?: return null
+        }
+        return LocalSource(bytes.size.toLong(), "text/vtt; charset=utf-8") {
+            bytes.inputStream(it.toInt(), bytes.size - it.toInt())
+        }
+    }
+
     fun serveVod(session: CastVodSession): String? {
         val host = lanAddress() ?: return null
         val port = ensureStarted() ?: return null
@@ -72,6 +99,7 @@ internal class CastRelay(
     }
 
     fun stopVod() {
+        captions.clear()
         val previous = vod
         vod = null
         previous?.second?.close()
@@ -197,13 +225,16 @@ internal class CastRelay(
             writeHead(output, 403, "Forbidden", mapOf("Content-Length" to "0"))
             return
         }
-        if (segments.getOrNull(1)?.startsWith("vod-") == true) {
+        val key = segments.getOrNull(1).orEmpty()
+        if (key.startsWith("vod-") || key.startsWith("cc-")) {
             val session = vod?.takeIf { it.first == segments[1] && segments.size == 3 }?.second
             val empty = corsHeaders + ("Content-Length" to "0")
             when (request.method) {
                 "OPTIONS" -> writeHead(output, 204, "No Content", empty)
                 "GET", "HEAD" -> {
-                    val source = session?.open(segments.last())
+                    val source = if (key.startsWith("cc-")) {
+                        runCatching { captions[key]?.let(::openCaption) }.getOrNull()
+                    } else session?.open(segments.last())
                     if (source == null) writeHead(output, 404, "Not Found", empty)
                     else serveLocal(source, segments.last(), request, output)
                 }

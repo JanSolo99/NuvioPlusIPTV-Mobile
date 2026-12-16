@@ -173,6 +173,7 @@ internal class CastVodSession(
         }
         val loaders = ExoPlayerAssetLoader.Factory(
             context, decoder, Clock.DEFAULT, DefaultMediaSourceFactory(CastVodProbe.source(context, media, false)),
+            { CastAudioSelector(it, media.tracks) }, null,
         )
         val encoder = DefaultEncoderFactory.Builder(context)
             .setVideoEncoderSelector { mime ->

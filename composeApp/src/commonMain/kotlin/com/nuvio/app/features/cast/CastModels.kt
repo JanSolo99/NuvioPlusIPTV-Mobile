@@ -26,6 +26,8 @@ data class CastMedia(
     val mimeOverride: String? = null,
     /** Already measured by the phone player before handoff. Absent on a replacement source. */
     val videoHint: CastVideoHint? = null,
+    /** The phone's audio and subtitle choice, carried to the TV. */
+    val tracks: CastTrackSelection = CastTrackSelection(),
 ) {
     val mimeType: String get() = mimeOverride ?: CastMediaSupport.guessMimeType(url, isLive)
 }
@@ -53,6 +55,10 @@ sealed interface CastState {
         val positionMs: Long,
         val durationMs: Long,
         val conversion: CastConversion? = null,
+        /** The audio track can be switched (the phone repackages the video and reloads it). */
+        val audioSelectable: Boolean = false,
+        val captions: List<CastCaption> = emptyList(),
+        val activeCaption: Long? = null,
     ) : CastState
     /** [detail] is for logs only (status codes, which attempt failed). */
     data class Failed(val device: CastDevice?, val failure: CastFailure, val detail: String? = null) : CastState
@@ -90,6 +96,8 @@ interface CastEngine {
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)
+    /** Shows the caption track [id] from [CastState.Active.captions] on the TV; null turns captions off. */
+    fun selectCaption(id: Long?) = Unit
 
     /** Stops playback on the TV and disconnects. */
     fun stop()

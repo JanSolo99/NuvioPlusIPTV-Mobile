@@ -13,7 +13,14 @@ import androidx.media3.extractor.mp4.Mp4Extractor
 import co.touchlab.kermit.Logger
 import java.util.concurrent.TimeUnit
 
-internal class CastVodProbe(val tracks: CastTracks, val durationUs: Long, val copyTimeline: CastTimeline?, val fps: Int) {
+internal class CastVodProbe(
+    val tracks: CastTracks,
+    val durationUs: Long,
+    val copyTimeline: CastTimeline?,
+    val fps: Int,
+    /** The TV would play a different audio track than the phone's (it takes the default-flagged one). */
+    val audioMismatch: Boolean = false,
+) {
     companion object {
         fun source(context: Context, media: CastMedia, probing: Boolean): DefaultDataSource.Factory {
             val client = if (probing) CastSourcePlanner.probeClient().newBuilder()
@@ -55,6 +62,7 @@ internal class CastVodProbe(val tracks: CastTracks, val durationUs: Long, val co
                 extractor = reader
                 input.resetPeekPosition()
                 val formats = mutableMapOf<Int, Format>()
+                val audioFormats = linkedMapOf<Int, Format>()
                 val frameTimes = sortedSetOf<Long>()
                 var map: SeekMap? = null
                 reader.init(object : ExtractorOutput {
@@ -62,7 +70,10 @@ internal class CastVodProbe(val tracks: CastTracks, val durationUs: Long, val co
                         override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
                             if (type == C.TRACK_TYPE_VIDEO) frameTimes.add(timeUs)
                         }
-                        override fun format(format: Format) { formats.putIfAbsent(type, format) }
+                        override fun format(format: Format) {
+                            formats.putIfAbsent(type, format)
+                            if (type == C.TRACK_TYPE_AUDIO) audioFormats[id] = format
+                        }
                     }
                     override fun endTracks() = Unit
                     override fun seekMap(seekMap: SeekMap) { map = seekMap }
@@ -83,7 +94,11 @@ internal class CastVodProbe(val tracks: CastTracks, val durationUs: Long, val co
                 val duration = index.durationUs
                 if (!index.isSeekable || duration !in 1..86_400_000_000L) return null
                 val video = formats.getValue(C.TRACK_TYPE_VIDEO)
-                val audio = formats[C.TRACK_TYPE_AUDIO]
+                val audioIndex = media.tracks.matchAudio(audioFormats.values.map { it.language })
+                val audio = audioFormats.values.elementAtOrNull(audioIndex) ?: formats[C.TRACK_TYPE_AUDIO]
+                val tvAudio = audioFormats.values.indexOfFirst { it.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0 }
+                    .coerceAtLeast(0)
+                val audioMismatch = audioFormats.size > 1 && audioIndex >= 0 && audioIndex != tvAudio
                 if (video.drmInitData != null || audio?.drmInitData != null) return null
                 val color = video.colorInfo
                 val tracks = CastTracks(
@@ -105,8 +120,11 @@ internal class CastVodProbe(val tracks: CastTracks, val durationUs: Long, val co
                     period != null -> Math.round(1_000_000.0 / period).toInt()
                     else -> 30
                 }.coerceIn(1, 120)
-                Logger.withTag("CastPlan").i { "VOD $tracks, fps=$fps, cue segments=${timeline?.count}" }
-                return CastVodProbe(tracks, duration, timeline, fps)
+                Logger.withTag("CastPlan").i {
+                    "VOD $tracks, fps=$fps, cue segments=${timeline?.count}, audio ${audioIndex + 1}/${audioFormats.size}" +
+                        if (audioMismatch) " (TV default is ${tvAudio + 1})" else ""
+                }
+                return CastVodProbe(tracks, duration, timeline, fps, audioMismatch)
             } finally {
                 extractor?.release()
                 data.close()

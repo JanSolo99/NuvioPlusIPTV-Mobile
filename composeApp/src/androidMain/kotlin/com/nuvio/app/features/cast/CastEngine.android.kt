@@ -32,6 +32,7 @@ internal interface CastBackend {
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)
+    fun selectCaption(id: Long?) = Unit
     fun stop()
     fun clearFailure()
 }
@@ -128,6 +129,8 @@ internal object AndroidCastEngine : CastEngine {
     override fun pause() {
         current.value?.pause()
     }
+
+    override fun selectCaption(id: Long?) { current.value?.selectCaption(id) }
 
     override fun seekTo(positionMs: Long) {
         current.value?.seekTo(positionMs)

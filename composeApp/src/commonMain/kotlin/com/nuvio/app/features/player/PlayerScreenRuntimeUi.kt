@@ -926,6 +926,8 @@ private fun PlayerScreenRuntime.RenderCastingOverlay(modifier: Modifier) {
         subtitle = currentCastMedia()?.subtitle,
         onTogglePlayback = { toggleCastPlayback() },
         onSeekTo = { engine.seekTo(it) },
+        onSelectAudio = { castSelectAudio(it) },
+        onSelectCaption = { engine.selectCaption(it) },
         onOpenDevices = { showCastPanel = true },
         onStopCasting = { stopCasting() },
         onBack = {
