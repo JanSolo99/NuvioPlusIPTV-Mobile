@@ -10,6 +10,8 @@ import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
 import co.touchlab.kermit.Logger
 import com.google.android.gms.cast.CastMediaControlIntent
+import com.google.android.gms.cast.HlsSegmentFormat
+import com.google.android.gms.cast.HlsVideoSegmentFormat
 import com.google.android.gms.cast.MediaError
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
@@ -27,9 +29,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Chromecast and Google TV through the Cast SDK and Google's Default Media Receiver. Main thread only.
@@ -39,8 +43,7 @@ import kotlinx.coroutines.launch
  *
  * Playing means the TV's position actually moves, not just that it says it is playing: a TV that
  * took the stream but never gets going within [START_TIMEOUT_MS], or freezes for [STALL_TIMEOUT_MS]
- * later on, ends the cast as [CastFailure.Stalled] (another content type of the same file would
- * stall the same way). Whenever a cast fails the TV's player is stopped, so it never spins on.
+ * later on, can retry with a different encoding. An exhausted plan stops the receiver.
  */
 internal class GoogleCastBackend private constructor(
     private val context: Context,
@@ -66,9 +69,14 @@ internal class GoogleCastBackend private constructor(
     private val whenContextReady = mutableListOf<(CastContext) -> Unit>()
     private var discovering = false
 
+    private class Route(val media: CastMedia, val mode: CastConversion? = null)
+
     /** One cast request: what was asked for, and how far it got. */
     private inner class Attempt(val device: CastDevice, val requested: CastMedia) {
-        var plan: List<CastMedia>? = null
+        var plan: List<Route>? = null
+        var probe: CastVodProbe? = null
+        var resumeMs = requested.startPositionMs
+        val timeoutMs get() = if (probe == null) START_TIMEOUT_MS else 18_000L
         var session: CastSession? = null
         var index = -1
         var loaded = false
@@ -83,7 +91,9 @@ internal class GoogleCastBackend private constructor(
         /** The connection to the TV dropped and hasn't come back yet. */
         var suspended = false
         val failures = mutableListOf<String>()
-        val current: CastMedia? get() = plan?.getOrNull(index)
+        val route get() = plan?.getOrNull(index)
+        val current get() = route?.media
+        val sentType get() = if (route?.mode != null) CastMediaSupport.HLS else current?.mimeType
     }
 
     private var attempt: Attempt? = null
@@ -92,11 +102,15 @@ internal class GoogleCastBackend private constructor(
     private val startWatchdog = Runnable {
         val running = attempt ?: return@Runnable
         if (running.started) return@Runnable
-        val why = "did not start within ${START_TIMEOUT_MS / 1000} s" + (running.mediaError?.let { " ($it)" } ?: "")
-        if (running.loaded) {
+        val why = "did not start within ${running.timeoutMs / 1000} s"
+        if (running.index < 0) {
+            fail(running, CastFailure.Connection, "TV connection timed out")
+        } else if (running.probe != null) {
+            nextAttempt(running, why)
+        } else if (running.loaded) {
             // The TV has the stream but can't get it going: too slow, not seekable to the resume
             // point, or a codec it can't decode. The same file under another content type won't help.
-            running.failures += "${running.current?.mimeType}: $why"
+            running.failures += "${running.sentType}: $why"
             fail(running, CastFailure.Stalled, running.failures.joinToString("; "))
         } else {
             nextAttempt(running, why)
@@ -112,9 +126,9 @@ internal class GoogleCastBackend private constructor(
             // A failure or the next attempt took over (and rescheduled this check itself).
             if (attempt !== running || running.index != index) return
             if (running.started && SystemClock.elapsedRealtime() - running.lastProgressAt > STALL_TIMEOUT_MS) {
-                running.failures += "${running.current?.mimeType}: froze for ${STALL_TIMEOUT_MS / 1000} s" +
+                running.failures += "${running.sentType}: froze for ${STALL_TIMEOUT_MS / 1000} s" +
                     (running.mediaError?.let { " ($it)" } ?: "")
-                fail(running, CastFailure.Stalled, running.failures.joinToString("; "))
+                if (!retryConverted(running)) fail(running, CastFailure.Stalled, running.failures.joinToString("; "))
                 return
             }
             main.postDelayed(this, STALL_CHECK_MS)
@@ -134,7 +148,7 @@ internal class GoogleCastBackend private constructor(
         override fun onMediaError(error: MediaError) {
             val running = attempt ?: return
             running.mediaError = "receiver error ${error.detailedErrorCode ?: "?"}" +
-                (error.reason?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
+                (error.reason?.takeIf { it.matches(Regex("[A-Z_]{1,64}")) }?.let { " $it" } ?: "")
             log.w { "Attempt ${running.index + 1}: ${running.mediaError} (${error.type})" }
         }
     }
@@ -155,6 +169,7 @@ internal class GoogleCastBackend private constructor(
             main.removeCallbacks(startWatchdog)
             main.removeCallbacks(stallCheck)
             attempt = null
+            planner.relay.stopVod()
             // Stopped with the TV's remote (or another phone) after it was playing: an ordinary end,
             // not a lost connection. Lost is a session that dropped, or ended before it ever played.
             val lost = running != null && error != 0 && (running.suspended || !running.started)
@@ -195,6 +210,7 @@ internal class GoogleCastBackend private constructor(
     private fun fail(running: Attempt, failure: CastFailure, detail: String) {
         if (attempt !== running) return
         attempt = null
+        planner.relay.stopVod()
         planJob?.cancel()
         main.removeCallbacks(startWatchdog)
         main.removeCallbacks(stallCheck)
@@ -256,31 +272,49 @@ internal class GoogleCastBackend private constructor(
                     id = route.id,
                     name = route.name,
                     protocol = CastProtocol.GoogleCast,
-                    detail = route.description?.takeIf { it.isNotBlank() },
+                    detail = com.google.android.gms.cast.CastDevice.getFromBundle(route.extras)?.modelName
+                        ?: route.description?.takeIf { it.isNotBlank() },
                 )
             }
     }
 
     override fun cast(device: CastDevice, media: CastMedia) {
         val running = Attempt(device, media)
+        planner.relay.stopVod()
         attempt = running
         main.removeCallbacks(startWatchdog)
         main.removeCallbacks(stallCheck)
         // The last media's status updates must not be read as this one's.
         detachClient()
+        main.postDelayed(startWatchdog, 15_000)
         _state.value = CastState.Connecting(device)
         log.i { "Casting to ${device.name}" }
 
         // Work out what to send while the TV connects.
         planJob?.cancel()
         planJob = scope.launch {
+            val probe = async(Dispatchers.IO) {
+                runCatching { CastVodProbe.read(context, media) }.getOrNull()
+            }
             val plan = runCatching { planner.plan(media, CastProtocol.GoogleCast) }.getOrElse { emptyList() }
             if (attempt !== running) return@launch
             if (plan.isEmpty()) {
                 fail(running, CastFailure.Load, "nothing to send (the phone has no Wi-Fi address for its relay?)")
                 return@launch
             }
-            running.plan = plan
+            val vod = withTimeoutOrNull(2_400) { probe.await() }
+            if (attempt !== running) return@launch
+            running.probe = vod
+            running.plan = if (vod == null) plan.map { Route(it) } else buildList {
+                val preferred = vod.tracks.preferred()
+                if (preferred == null) add(Route(plan.first()))
+                if (vod.copyTimeline != null && preferred != CastConversion.Video) {
+                    add(Route(media, preferred ?: CastConversion.Remux))
+                }
+                add(Route(media, CastConversion.Video))
+                // Preserve the ordinary routes if the phone cannot run the converter.
+                if (preferred != null) add(Route(plan.first()))
+            }
             running.session?.let { nextAttempt(running, null) }
         }
 
@@ -309,19 +343,29 @@ internal class GoogleCastBackend private constructor(
         if (running.plan != null) nextAttempt(running, null)
     }
 
+    private fun retryConverted(running: Attempt): Boolean {
+        val next = running.plan?.indexOfFirst { it.mode == CastConversion.Video } ?: return false
+        if (next <= running.index) return false
+        running.resumeMs = running.lastPositionMs.coerceAtLeast(0)
+        running.index = next - 1
+        nextAttempt(running, "retrying at last playback position")
+        return true
+    }
+
     /** Loads the next way of sending the source, after [failure] of the one before (null to start). */
     private fun nextAttempt(running: Attempt, failure: String?) {
         if (attempt !== running) return
         failure?.let {
             val why = it + (running.mediaError?.let { error -> " ($error)" } ?: "")
-            running.failures += "${running.current?.mimeType}: $why"
+            running.failures += "${running.sentType}: $why"
             log.w { "Attempt ${running.index + 1} failed: $why" }
         }
         val plan = running.plan ?: return
         val session = running.session ?: return
         running.index += 1
-        val media = plan.getOrNull(running.index)
-        if (media == null) {
+        planner.relay.stopVod()
+        val route = running.route
+        if (route == null) {
             fail(running, CastFailure.Load, running.failures.joinToString("; "))
             return
         }
@@ -330,13 +374,33 @@ internal class GoogleCastBackend private constructor(
             fail(running, CastFailure.Connection, "no media channel")
             return
         }
+        val index = running.index
+        val source = route.media.copy(startPositionMs = running.resumeMs)
+        val media = if (route.mode == null) source else {
+            val sessionVod = CastVodSession(context, source, checkNotNull(running.probe), route.mode) {
+                main.post {
+                    if (attempt === running && running.index == index) {
+                        if (running.started) running.resumeMs = running.lastPositionMs.coerceAtLeast(0L)
+                        nextAttempt(running, "phone conversion failed")
+                    }
+                }
+            }
+            val url = planner.relay.serveVod(sessionVod)
+            if (url == null) {
+                sessionVod.close()
+                nextAttempt(running, "relay unavailable")
+                return
+            }
+            sessionVod.start()
+            source.copy(url = url, mimeOverride = CastMediaSupport.HLS)
+        }
         attachClient(client)
         running.loaded = false
         running.started = false
         running.playingFromMs = -1L
         running.lastPositionMs = -1L
         running.mediaError = null
-        if (running.index > 0) _state.value = CastState.Connecting(running.device, running.index + 1, plan.size)
+        _state.value = CastState.Connecting(running.device, running.index + 1, plan.size, route.mode)
         log.i { "Attempt ${running.index + 1}/${plan.size}: ${media.mimeType}" }
 
         val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
@@ -348,15 +412,20 @@ internal class GoogleCastBackend private constructor(
             .setStreamType(if (media.isLive) MediaInfo.STREAM_TYPE_LIVE else MediaInfo.STREAM_TYPE_BUFFERED)
             .setContentType(media.mimeType)
             .setMetadata(metadata)
+            .apply {
+                if (route.mode != null) {
+                    setHlsSegmentFormat(HlsSegmentFormat.FMP4)
+                    setHlsVideoSegmentFormat(HlsVideoSegmentFormat.FMP4)
+                }
+            }
             .build()
         val request = MediaLoadRequestData.Builder()
             .setMediaInfo(info)
             .setAutoplay(true)
             .setCurrentTime(if (media.isLive) 0L else media.startPositionMs.coerceAtLeast(0L))
             .build()
-        val index = running.index
         main.removeCallbacks(startWatchdog)
-        main.postDelayed(startWatchdog, START_TIMEOUT_MS)
+        main.postDelayed(startWatchdog, running.timeoutMs)
         main.removeCallbacks(stallCheck)
         main.postDelayed(stallCheck, STALL_CHECK_MS)
         try {
@@ -393,16 +462,17 @@ internal class GoogleCastBackend private constructor(
     private fun publishStatus() {
         val running = attempt ?: return
         val client = attachedClient ?: return
+        // An old receiver error can arrive during the next load.
+        if (!running.loaded) return
         val playerState = client.playerState
         if (playerState == MediaStatus.PLAYER_STATE_IDLE && client.idleReason == MediaStatus.IDLE_REASON_ERROR) {
             if (!running.started) {
                 nextAttempt(running, "receiver error (codec or address not supported)")
             } else {
-                fail(running, CastFailure.Load, "receiver error during playback")
+                if (!retryConverted(running)) fail(running, CastFailure.Load, "receiver error during playback")
             }
             return
         }
-        if (!running.loaded) return
         val now = SystemClock.elapsedRealtime()
         val positionMs = client.approximateStreamPosition.coerceAtLeast(0L)
         if (!running.started) {
@@ -420,7 +490,7 @@ internal class GoogleCastBackend private constructor(
                     running.lastPositionMs = positionMs
                     running.lastProgressAt = now
                     main.removeCallbacks(startWatchdog)
-                    log.i { "Playing on ${running.device.name} (attempt ${running.index + 1}, ${running.current?.mimeType})" }
+                    log.i { "Playing on ${running.device.name} (attempt ${running.index + 1}, ${running.sentType})" }
                 }
             } else {
                 running.playingFromMs = -1L
@@ -436,9 +506,10 @@ internal class GoogleCastBackend private constructor(
         _state.value = CastState.Active(
             device = running.device,
             media = running.requested,
+            conversion = running.route?.mode,
             isPlaying = client.isPlaying,
             isBuffering = client.isBuffering || playerState == MediaStatus.PLAYER_STATE_LOADING || !running.started,
-            positionMs = positionMs,
+            positionMs = if (!running.started && positionMs == 0L) running.resumeMs else positionMs,
             durationMs = client.streamDuration.coerceAtLeast(0L),
         )
     }
@@ -463,6 +534,7 @@ internal class GoogleCastBackend private constructor(
 
     override fun stop() {
         attempt = null
+        planner.relay.stopVod()
         planJob?.cancel()
         main.removeCallbacks(startWatchdog)
         main.removeCallbacks(stallCheck)

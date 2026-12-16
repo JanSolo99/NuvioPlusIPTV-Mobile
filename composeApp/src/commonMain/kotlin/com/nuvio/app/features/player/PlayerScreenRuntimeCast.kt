@@ -13,6 +13,7 @@ import com.nuvio.app.features.cast.CastFailure
 import com.nuvio.app.features.cast.CastMedia
 import com.nuvio.app.features.cast.CastMediaSupport
 import com.nuvio.app.features.cast.CastState
+import com.nuvio.app.features.cast.CastVideoHint
 import com.nuvio.app.features.cast.isCasting
 import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.tracking.TrackingScrobbleAction
@@ -56,6 +57,12 @@ internal fun PlayerScreenRuntime.currentCastMedia(startPositionMs: Long = curren
         headers = activeSourceHeaders,
         startPositionMs = if (live) 0L else startPositionMs.coerceAtLeast(0L),
         isLive = live,
+        videoHint = if (live || castHoldsPlayback) null else streamMediaInfo.run {
+            CastVideoHint(
+                playbackSnapshot.durationMs, videoHeight ?: 0, videoFrameRate ?: 0f,
+                videoBitrate?.toLong() ?: 0L, hdr.isNotEmpty() || (bitDepth ?: 0) > 8,
+            )
+        },
     )
 }
 

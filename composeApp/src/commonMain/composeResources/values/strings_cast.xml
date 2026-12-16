@@ -25,4 +25,7 @@
     <string name="cast_unknown_device">the TV</string>
     <string name="cast_source_not_castable">This source can't be sent to a TV. Pick another source to cast.</string>
     <string name="cast_party_active">Leave the watch party to cast to a TV.</string>
+    <string name="cast_convert_video">Converting video on your phone · Higher battery use</string>
+    <string name="cast_convert_audio">Converting audio on your phone</string>
+    <string name="cast_remux">Repackaging video on your phone</string>
 </resources>

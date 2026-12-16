@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.cast.CastConversion
 import com.nuvio.app.features.cast.CastDevice
 import com.nuvio.app.features.cast.CastProtocol
 import com.nuvio.app.features.cast.CastState
@@ -251,6 +252,17 @@ internal fun PlayerCastingOverlay(
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )
+            val conversion = active?.conversion ?: (castState as? CastState.Connecting)?.conversion
+            if (conversion != null) {
+                Text(
+                    stringResource(when (conversion) {
+                        CastConversion.Video -> Res.string.cast_convert_video
+                        CastConversion.Audio -> Res.string.cast_convert_audio
+                        CastConversion.Remux -> Res.string.cast_remux
+                    }),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             Text(
                 text = title,
                 color = Color.White,

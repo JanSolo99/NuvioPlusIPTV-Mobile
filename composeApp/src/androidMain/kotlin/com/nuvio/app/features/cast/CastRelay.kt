@@ -61,6 +61,22 @@ internal class CastRelay(
     private val requestCount = AtomicInteger()
     @Volatile private var headers: Map<String, String> = emptyMap()
 
+    @Volatile private var vod: Pair<String, CastVodSession>? = null
+
+    fun serveVod(session: CastVodSession): String? {
+        val host = lanAddress() ?: return null
+        val port = ensureStarted() ?: return null
+        val id = "vod-" + java.util.UUID.randomUUID()
+        vod = id to session
+        return "http://$host:$port/$secret/$id/master.m3u8"
+    }
+
+    fun stopVod() {
+        val previous = vod
+        vod = null
+        previous?.second?.close()
+    }
+
     /** The relay's address for [url], or null when the phone has no LAN address or the relay can't start. */
     fun relayUrl(url: String, sourceHeaders: Map<String, String>, mimeType: String): String? {
         val host = lanAddress() ?: return null
@@ -95,6 +111,7 @@ internal class CastRelay(
 
     /** Stops serving and drops every open connection. */
     fun shutdown() {
+        stopVod()
         synchronized(lock) {
             val socket = server ?: return
             server = null
@@ -125,9 +142,9 @@ internal class CastRelay(
                     } catch (_: SocketException) {
                         // The TV hung up (a seek or a stop): nothing to report.
                     } catch (error: IOException) {
-                        log.d { "Relay connection ended: ${error.message}" }
+                        log.d { "Relay connection ended: ${error.javaClass.simpleName}" }
                     } catch (error: Exception) {
-                        log.w(error) { "Relay request failed" }
+                        log.w { "Relay request failed: ${error.javaClass.simpleName}" }
                     } finally {
                         clients -= client
                         runCatching { client.close() }
@@ -180,6 +197,20 @@ internal class CastRelay(
             writeHead(output, 403, "Forbidden", mapOf("Content-Length" to "0"))
             return
         }
+        if (segments.getOrNull(1)?.startsWith("vod-") == true) {
+            val session = vod?.takeIf { it.first == segments[1] && segments.size == 3 }?.second
+            val empty = corsHeaders + ("Content-Length" to "0")
+            when (request.method) {
+                "OPTIONS" -> writeHead(output, 204, "No Content", empty)
+                "GET", "HEAD" -> {
+                    val source = session?.open(segments.last())
+                    if (source == null) writeHead(output, 404, "Not Found", empty)
+                    else serveLocal(source, segments.last(), request, output)
+                }
+                else -> writeHead(output, 405, "Method Not Allowed", empty)
+            }
+            return
+        }
         val target = segments.getOrNull(1)?.decodeBase64()?.utf8()
         if (target.isNullOrBlank()) {
             writeHead(output, 404, "Not Found", mapOf("Content-Length" to "0"))
@@ -212,7 +243,7 @@ internal class CastRelay(
         val response = try {
             http.newCall(builder.build()).execute()
         } catch (error: IOException) {
-            log.w { "Relay upstream failed: ${error.message}" }
+            log.w { "Relay upstream failed: ${error.javaClass.simpleName}" }
             writeHead(output, 502, "Bad Gateway", corsHeaders + ("Content-Length" to "0"))
             return
         }

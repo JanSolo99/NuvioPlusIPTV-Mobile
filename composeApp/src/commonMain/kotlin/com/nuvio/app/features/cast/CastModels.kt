@@ -24,6 +24,8 @@ data class CastMedia(
     val isLive: Boolean = false,
     /** A content type learned from the server, used instead of guessing from the address. */
     val mimeOverride: String? = null,
+    /** Already measured by the phone player before handoff. Absent on a replacement source. */
+    val videoHint: CastVideoHint? = null,
 ) {
     val mimeType: String get() = mimeOverride ?: CastMediaSupport.guessMimeType(url, isLive)
 }
@@ -42,7 +44,7 @@ enum class CastFailure {
 sealed interface CastState {
     data object Idle : CastState
     /** Starting on [device]; [attempt] counts the ways of sending the source tried so far, of [attempts]. */
-    data class Connecting(val device: CastDevice, val attempt: Int = 1, val attempts: Int = 1) : CastState
+    data class Connecting(val device: CastDevice, val attempt: Int = 1, val attempts: Int = 1, val conversion: CastConversion? = null) : CastState
     data class Active(
         val device: CastDevice,
         val media: CastMedia,
@@ -50,6 +52,7 @@ sealed interface CastState {
         val isBuffering: Boolean,
         val positionMs: Long,
         val durationMs: Long,
+        val conversion: CastConversion? = null,
     ) : CastState
     /** [detail] is for logs only (status codes, which attempt failed). */
     data class Failed(val device: CastDevice?, val failure: CastFailure, val detail: String? = null) : CastState
