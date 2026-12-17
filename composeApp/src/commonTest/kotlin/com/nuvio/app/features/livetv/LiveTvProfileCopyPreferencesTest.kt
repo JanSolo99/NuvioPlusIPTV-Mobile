@@ -3,6 +3,7 @@ package com.nuvio.app.features.livetv
 import com.nuvio.app.features.livetv.data.LiveTvKeys
 import com.nuvio.app.features.livetv.data.LiveTvPreferencesStore
 import com.nuvio.app.features.livetv.data.PrefValue
+import com.nuvio.app.features.livetv.data.set
 import com.nuvio.app.features.livetv.model.Reminder
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
