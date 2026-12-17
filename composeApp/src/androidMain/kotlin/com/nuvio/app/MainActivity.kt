@@ -118,7 +118,7 @@ open class MainActivity : AppCompatActivity() {
         P2pStreamingEngine.initialize(applicationContext)
         UsenetPlatform.initialize(applicationContext)
         ExternalPlayerPlatform.initialize(applicationContext)
-        com.nuvio.app.features.cast.AndroidCastEngine.initialize(applicationContext)
+        com.nuvio.app.features.cast.initializeCast(applicationContext)
         SubtitleFileCache.initialize(applicationContext)
         ProfileStorage.initialize(applicationContext)
         AvatarStorage.initialize(applicationContext)

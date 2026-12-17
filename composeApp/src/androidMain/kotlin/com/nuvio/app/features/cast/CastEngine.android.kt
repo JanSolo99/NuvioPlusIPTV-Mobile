@@ -19,7 +19,17 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-actual fun platformCastEngine(): CastEngine? = AndroidCastEngine.takeIf { it.ensureStarted() }
+// Keep the main dispatcher and Cast SDK untouched until an Android host has registered.
+private var castContext: Context? = null
+
+internal fun initializeCast(context: Context) {
+    castContext = context.applicationContext
+}
+
+actual fun platformCastEngine(): CastEngine? {
+    val context = castContext ?: return null
+    return AndroidCastEngine.also { it.ensureStarted(context) }
+}
 
 /** One side of casting: Google Cast or DLNA. */
 internal interface CastBackend {
@@ -42,7 +52,7 @@ internal interface CastBackend {
  * (most smart TVs, and Fire TV with a receiver app) in one list.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-internal object AndroidCastEngine : CastEngine {
+private object AndroidCastEngine : CastEngine {
     private val log = Logger.withTag("Cast")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var backends: List<CastBackend> = emptyList()
@@ -52,16 +62,9 @@ internal object AndroidCastEngine : CastEngine {
     private val current = MutableStateFlow<CastBackend?>(null)
     private val backendsFlow = MutableStateFlow<List<CastBackend>>(emptyList())
 
-    private var appContext: Context? = null
-
-    fun initialize(context: Context) {
-        appContext = context.applicationContext
-    }
-
-    /** Sets up the backends on first use (main thread), so app start pays nothing for casting. */
-    fun ensureStarted(): Boolean {
-        if (backends.isNotEmpty()) return true
-        val context = appContext ?: return false
+    /** Called from the player on the main thread. */
+    fun ensureStarted(context: Context) {
+        if (backends.isNotEmpty()) return
         val planner = CastSourcePlanner(
             relay = CastRelay(localOpener = AndroidLocalSourceOpener(context)),
             localTypeOf = { url -> runCatching { context.contentResolver.getType(android.net.Uri.parse(url)) }.getOrNull() },
@@ -85,7 +88,6 @@ internal object AndroidCastEngine : CastEngine {
                     }
                 }
         }
-        return true
     }
 
     override val devices: StateFlow<List<CastDevice>> = backendsFlow
