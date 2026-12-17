@@ -189,7 +189,7 @@ internal class CastVodSession(
                 encoder.createForVideoEncoding(format.buildUpon().setFrameRate(probe.fps.toFloat()).build(), logSessionId)
 
             override fun videoNeedsEncoding() = video
-            override fun audioNeedsEncoding() = probe.tracks.channels > 2 || probe.tracks.video == "unknown"
+            override fun audioNeedsEncoding() = probe.tracks.channels !in 1..2 || probe.tracks.video == "unknown"
         }
         val muxers = object : Muxer.Factory by InAppFragmentedMp4Muxer.Factory() {
             override fun create(path: String): Muxer = CastFragmentMuxer(line, range.first, end) { i, picture, sound ->

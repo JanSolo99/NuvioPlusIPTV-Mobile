@@ -313,7 +313,7 @@ internal class GoogleCastBackend private constructor(
                 return@launch
             }
             val vod = withTimeoutOrNull(if (media.tracks.forceAudio) 5_000L else 2_400L) { probe.await() }
-                ?: previous?.let { CastVodProbe(it.tracks, it.durationUs, it.copyTimeline, it.fps, audioMismatch = true) }
+                ?: previous?.let { CastVodProbe(it.tracks.copy(audio = null, channels = -1), it.durationUs, it.copyTimeline, it.fps, audioMismatch = true) }
                 ?: CastVodProbe.fromPlayer(media)
             if (attempt !== running) return@launch
             if (vod == null && media.tracks.explicitAudio) {
