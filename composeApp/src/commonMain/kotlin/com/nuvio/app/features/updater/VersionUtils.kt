@@ -71,6 +71,8 @@ internal object VersionUtils {
     fun isPrerelease(raw: String?): Boolean = parse(raw)?.prerelease?.isNotEmpty() == true
 
     fun isRemoteNewer(remote: String?, local: String?): Boolean {
+        // Android compares the monotonically increasing CI code even when the upstream base changes.
+        CastUpdates.code(local)?.let { installed -> return (CastUpdates.code(remote) ?: return false) > installed }
         val remoteVersion = parse(remote) ?: return false
         val localVersion = parse(local) ?: return false
         return remoteVersion > localVersion

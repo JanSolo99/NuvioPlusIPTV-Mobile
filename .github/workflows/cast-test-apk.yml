@@ -98,6 +98,10 @@ jobs:
             echo "Signed with the permanent test key."
             exit 0
           fi
+          if [ "$GITHUB_REPOSITORY" = JanSolo99/NuvioPlusIPTV-Mobile ]; then
+            echo "::error::Missing permanent Cast signing key"
+            exit 1
+          fi
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
             {
@@ -124,10 +128,10 @@ jobs:
           sed -i -E 's/^org\.gradle\.jvmargs=.*/org.gradle.jvmargs=-Xmx6144M -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1024m/; s/^kotlin\.daemon\.jvmargs=.*/kotlin.daemon.jvmargs=-Xmx5120M/' gradle.properties
           echo 'org.gradle.workers.max=3' >> gradle.properties
 
-      - name: Cast unit tests
+      - name: Cast and updater tests
         run: |
           set -o pipefail
-          ./gradlew :composeApp:testAndroidHostTest --tests 'com.nuvio.app.features.cast.*' \
+          ./gradlew :composeApp:testAndroidHostTest --tests 'com.nuvio.app.features.cast.*' --tests 'com.nuvio.app.features.updater.*' \
             -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace 2>&1 | tee -a "$RUNNER_TEMP/gradle.log"
 
       - name: Work out the version
@@ -164,6 +168,16 @@ jobs:
           [ -z "$v7" ] || cp "$v7" "out/Nuvio-IPTV-Mobile-Cast-Test-$CODE-armv7.apk"
           ls -la out
 
+      - name: Check every APK against the permanent Cast certificate
+        if: github.repository == 'JanSolo99/NuvioPlusIPTV-Mobile'
+        run: |
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          for apk in out/*.apk; do
+            certs=$("$signer" verify --print-certs "$apk")
+            digest=$(awk '/certificate SHA-256 digest:/ {print $NF}' <<< "$certs")
+            test "$digest" = "970b4fba8671dcc6191a0dd711b79b269f37bfd866edbdc7c8be1769b14ca3dd"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: cast-test-apk-${{ steps.ver.outputs.code }}
@@ -171,6 +185,7 @@ jobs:
           retention-days: 14
 
       - name: Publish as a prerelease on this fork
+        if: github.repository != 'JanSolo99/NuvioPlusIPTV-Mobile' || github.ref == 'refs/heads/ccr-9811ae14-piz5cz'
         env:
           GH_TOKEN: ${{ github.token }}
           NAME: ${{ steps.ver.outputs.name }}

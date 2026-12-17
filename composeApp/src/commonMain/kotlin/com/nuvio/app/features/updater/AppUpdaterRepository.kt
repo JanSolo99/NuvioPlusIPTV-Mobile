@@ -1,5 +1,6 @@
 package com.nuvio.app.features.updater
 
+import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.features.addons.httpRequestRaw
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -55,7 +56,11 @@ internal object AppUpdaterRepository {
     }
 
     suspend fun getLatestChannelUpdate(channel: UpdateChannel): Result<AppUpdate> =
-        if (UpdateConfig.IS_TEST_BUILD) getLatestTestUpdate() else getLatestGitHubUpdate(channel)
+        when {
+            !UpdateConfig.IS_TEST_BUILD -> getLatestGitHubUpdate(channel)
+            CastUpdates.code(AppVersionConfig.VERSION_NAME) != null -> getLatestGitHubUpdate(channel, cast = true)
+            else -> getLatestTestUpdate()
+        }
 
     /** The test app asks the private test service (tester key) instead of GitHub. */
     private suspend fun getLatestTestUpdate(): Result<AppUpdate> = runCatching {
@@ -97,10 +102,12 @@ internal object AppUpdaterRepository {
         )
     }
 
-    private suspend fun getLatestGitHubUpdate(channel: UpdateChannel): Result<AppUpdate> = runCatching {
+    private suspend fun getLatestGitHubUpdate(channel: UpdateChannel, cast: Boolean = false): Result<AppUpdate> = runCatching {
+        val path = if (cast) "${CastUpdates.repo}/releases?per_page=30"
+            else "homelessbrian/NuvioPlusIPTV-Mobile/${releasePath(channel)}"
         val response = httpRequestRaw(
             method = "GET",
-            url = "https://api.github.com/repos/homelessbrian/NuvioPlusIPTV-Mobile/${releasePath(channel)}",
+            url = "https://api.github.com/repos/$path",
             headers = mapOf(
                 "Accept" to "application/vnd.github+json",
                 "User-Agent" to "NuvioMobile",
@@ -112,7 +119,9 @@ internal object AppUpdaterRepository {
         if (response.status !in 200..299) {
             error(getString(Res.string.updates_github_api_error, response.status))
         }
-        selectUpdate(response.body, channel, AppUpdaterPlatform.getSupportedAbis())
+        val abis = AppUpdaterPlatform.getSupportedAbis()
+        (if (cast) CastUpdates.select(json.decodeFromString(response.body), abis)
+            else selectUpdate(response.body, channel, abis))
             ?: throw NoChannelReleaseException()
     }
 

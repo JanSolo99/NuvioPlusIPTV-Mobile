@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Review upstream IPTV releases without importing tags into the fork.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+repo=homelessbrian/NuvioPlusIPTV-Mobile
+branch=ccr-9811ae14-piz5cz
+die() { echo "$*" >&2; exit 1; }
+case "$#" in
+  0) tag=$(gh api "repos/$repo/releases?per_page=100" --jq \
+       '[.[] | select(.draft == false and (.tag_name | test("^v?[0-9]+[.][0-9]+[.][0-9]+.*-iptv[.]")))] | max_by(.published_at).tag_name // empty') ;;
+  1) tag=$1 ;;
+  3) [[ $1 == --merge ]] || die "Expected --merge TAG COMMIT"
+     tag=$2
+     [[ $(git branch --show-current) == "$branch" ]] || die "Switch to $branch first"
+     [[ -z $(git status --porcelain) ]] || die "Commit or stash local changes first" ;;
+  *) die "Usage: scripts/cast-upstream [TAG | --merge TAG COMMIT]" ;;
+esac
+[[ $tag =~ ^v?[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9.-]*$ ]] || die "No matching release. Specify a version tag."
+git fetch --quiet --no-tags "https://github.com/$repo.git" "refs/tags/$tag"
+commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+echo "https://github.com/$repo/releases/tag/$tag"
+echo "$commit"
+if [[ $# == 3 && $commit != "$3" ]]; then die "Tag differs from reviewed commit"; fi
+if git merge-base --is-ancestor "$commit" HEAD; then echo "Already integrated"; exit 0; fi
+echo "$(git rev-list --count HEAD.."$commit") incoming commits"
+git diff --shortstat HEAD..."$commit"
+if [[ $# == 3 ]]; then
+  exec git merge --no-ff --no-commit "$commit"
+fi
+preview=$(git merge-tree --write-tree --name-only --no-messages HEAD "$commit") || {
+  [[ $? == 1 ]] || die "Merge preview failed"
+  echo "Conflicting files"
+  tail -n +2 <<< "$preview"
+}
+echo "After review, start a local merge with"
+echo "scripts/cast-upstream --merge $tag $commit"
