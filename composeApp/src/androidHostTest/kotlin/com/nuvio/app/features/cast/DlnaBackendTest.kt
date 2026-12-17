@@ -93,9 +93,14 @@ class DlnaBackendTest {
 
         backend.pause()
         waitFor(backend) { it is CastState.Active && !it.isPlaying }
+        // The UI updates optimistically. Verify the real command reached the renderer too.
+        runBlocking { withTimeout(5_000) { while (transport != "PAUSED_PLAYBACK") kotlinx.coroutines.delay(50) } }
+        backend.play()
+        backend.pause()
         backend.stop()
         assertEquals(CastState.Idle, backend.state.value)
-        runBlocking { withTimeout(5_000) { while (actions.last() != "Stop") kotlinx.coroutines.delay(50) } }
+        runBlocking { withTimeout(5_000) { while (actions.count { it == "Stop" } < 2 || transport != "STOPPED") kotlinx.coroutines.delay(50) } }
+        assertEquals("Stop", actions.last())
     }
 
     @Test

@@ -37,6 +37,9 @@ internal class DlnaBackend(
 ) : CastBackend {
     private val log = Logger.withTag("DlnaCast")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // SOAP calls block until the renderer responds. Keep playback and status requests in
+    // order, including a final Stop after a quick Pause, while discovery runs independently.
+    private val transportDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val http = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
@@ -220,7 +223,7 @@ internal class DlnaBackend(
         session = next
         _state.value = CastState.Connecting(device)
         log.i { "Casting to ${device.name}" }
-        sessionJob = scope.launch { runSession(next) }
+        sessionJob = scope.launch(transportDispatcher) { runSession(next) }
     }
 
     private fun isCurrent(running: Session) = session === running
@@ -252,10 +255,11 @@ internal class DlnaBackend(
                 failures += "${media.mimeType}: refused (${upnpError(fault)})"
                 continue
             } catch (error: IOException) {
-                log.w(error) { "Renderer unreachable" }
-                publish(running, CastState.Failed(device, CastFailure.Connection, "renderer unreachable: ${error.message}"))
+                log.w { "Renderer unreachable (${error.javaClass.simpleName})" }
+                publish(running, CastState.Failed(device, CastFailure.Connection, "renderer unreachable: ${error.javaClass.simpleName}"))
                 return
             }
+            coroutineContext.ensureActive()
             // Many renderers start by themselves; a refused Play is not an error then.
             runCatching { call(renderer, DlnaProtocol.play(serviceType)) }
             when (val result = awaitStart(running, serviceType)) {
@@ -274,7 +278,7 @@ internal class DlnaBackend(
         log.i { "Playing on ${device.name} (${started.mimeType})" }
         if (!started.isLive && started.startPositionMs > 5_000L) {
             runCatching { call(renderer, DlnaProtocol.seek(serviceType, started.startPositionMs)) }
-                .onFailure { log.w { "Renderer could not seek to the resume point: ${it.message}" } }
+                .onFailure { log.w { "Renderer could not seek to the resume point: ${it.javaClass.simpleName}" } }
         }
         poll(running, serviceType, started)
     }
@@ -333,7 +337,7 @@ internal class DlnaBackend(
                 )
             } catch (error: IOException) {
                 failures += 1
-                log.d { "Renderer status failed ($failures): ${error.message}" }
+                log.d { "Renderer status failed ($failures): ${error.javaClass.simpleName}" }
                 if (failures >= 5) {
                     if (isCurrent(running)) {
                         session = null
@@ -349,9 +353,10 @@ internal class DlnaBackend(
     private fun command(build: (String) -> DlnaProtocol.SoapCall, update: (CastState.Active) -> CastState.Active = { it }) {
         val running = session ?: return
         (_state.value as? CastState.Active)?.let { _state.value = update(it) }
-        scope.launch {
+        scope.launch(transportDispatcher) {
+            if (!isCurrent(running)) return@launch
             runCatching { call(running.renderer, build(running.renderer.description.avTransportType)) }
-                .onFailure { log.w { "Renderer command failed: ${it.message}" } }
+                .onFailure { log.w { "Renderer command failed: ${it.javaClass.simpleName}" } }
         }
     }
 
@@ -374,7 +379,7 @@ internal class DlnaBackend(
         sessionJob = null
         _state.value = CastState.Idle
         if (running != null) {
-            scope.launch { runCatching { call(running.renderer, DlnaProtocol.stop(running.renderer.description.avTransportType)) } }
+            scope.launch(transportDispatcher) { runCatching { call(running.renderer, DlnaProtocol.stop(running.renderer.description.avTransportType)) } }
         }
     }
 
