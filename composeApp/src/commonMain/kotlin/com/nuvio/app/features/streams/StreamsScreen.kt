@@ -819,6 +819,19 @@ internal fun StreamList(
             }
 
             else -> {
+                uiState.sourceNotice?.let { notice ->
+                    item(key = "source-notice") {
+                        Text(
+                            text = stringResource(
+                                if (notice == StreamsSourceNotice.AddonsRetrying) Res.string.streams_notice_addons_retrying
+                                else Res.string.streams_notice_addons_failed
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                        )
+                    }
+                }
                 filteredGroups.forEachIndexed { groupIndex, group ->
                     streamSection(
                         sectionKey = streamSectionRenderKey(groupIndex = groupIndex, group = group),

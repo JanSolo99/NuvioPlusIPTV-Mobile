@@ -5,6 +5,7 @@ import com.nuvio.app.features.livetv.data.PrefValue
 import com.nuvio.app.features.livetv.data.VideoPlaying
 import com.nuvio.app.features.livetv.data.XtreamClient
 import com.nuvio.app.features.livetv.data.parseObject
+import com.nuvio.app.features.livetv.model.ChannelPlacement
 import com.nuvio.app.features.livetv.model.LiveChannel
 import com.nuvio.app.features.livetv.model.LiveTvClock
 import com.nuvio.app.features.livetv.model.LiveTvSettings
@@ -53,6 +54,8 @@ internal object LiveTvRecorder {
     private val _writerCount = MutableStateFlow(0)
     internal val writerCount: StateFlow<Int> = _writerCount.asStateFlow()
     private val stopRequested = HashSet<String>()
+    /** Deleted by hand while recording: when their job ends, their folder isn't written again. */
+    private val deletedIds = HashSet<String>()
     /** Ended here because the job didn't stop in time: when the job does end, it just goes quietly. */
     private val forced = HashMap<String, Job>()
     /** Catch-up downloads going on: recording id -> the provider (playlist) it's from. */
@@ -113,7 +116,7 @@ internal object LiveTvRecorder {
 
     /** The recording running on [channelKey], if any. */
     fun activeFor(channelKey: String): LiveTvRecording? =
-        _recordings.value.firstOrNull { it.channelKey == channelKey && it.isRecording }
+        _recordings.value.firstOrNull { it.channelKey == ChannelPlacement.baseKeyOf(channelKey) && it.isRecording }
 
     fun anyRecording(): Boolean = _recordings.value.any { it.isRecording }
 
@@ -265,7 +268,7 @@ internal object LiveTvRecorder {
         }
         val rec = LiveTvRecording(
             id = id,
-            channelKey = channel.key,
+            channelKey = ChannelPlacement.baseKeyOf(channel.key),
             channelName = channel.name,
             channelLogo = channel.logo,
             title = title,
@@ -421,6 +424,7 @@ internal object LiveTvRecorder {
         if (!RecordingMoves.editWhenIdle {
         val rec = synchronized(lock) {
             val current = _recordings.value.firstOrNull { it.id == id }
+            if (jobs.containsKey(id)) deletedIds += id
             if (current?.isRecording == true) stop(id)
             _recordings.value = _recordings.value.filterNot { it.id == id }
             retentionPlayback.remove(id)
@@ -774,7 +778,15 @@ internal object LiveTvRecorder {
                 else if (byHand) "Stopped before anything was recorded"
                 else (problem ?: latest.problem ?: "Nothing could be recorded from this channel ($NO_VIDEO_SHORT)")
             )
-            if (_recordings.value.any { it.id == done.id }) {
+            // Its final state is written whenever its folder is still there, even if the list lost
+            // it while it recorded: skipping that left info.json saying "recording", and the next
+            // start treated it as cut off. A recording deleted by hand stays gone. (Plain folders
+            // only; storage-picker recordings keep their own checks.)
+            val listed = _recordings.value.any { it.id == done.id }
+            val deleted = synchronized(lock) { deletedIds.remove(done.id) }
+            val relist = !listed && !deleted && !done.dir.startsWith("doc-") && RecordingPlatform.exists(done.dir)
+            if (relist) com.nuvio.app.features.livetv.model.LiveTvLoadReport.add("Recording \"${done.title}\" had dropped out of the list while it recorded: its final state is saved and it's listed again")
+            if ((listed && !deleted) || relist) {
                 val saved = save(done)
                 if (done.dir.startsWith("doc-") && !saved) {
                     done = done.copy(status = RecordingStatus.FAILED,

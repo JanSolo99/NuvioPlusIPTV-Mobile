@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.runtime.rememberCoroutineScope
+import com.nuvio.app.features.livetv.sports.SportsAutoplay
 import com.nuvio.app.features.livetv.sports.SportsCatalog
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -170,6 +171,7 @@ fun SportsScreen(
         if (tab == SportsTab.MINE) SportsWatchSelection.select(mine = true)
     }
     var showSettings by remember { mutableStateOf(false) }
+    var showTeamPicker by remember { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val onHighlights: (SportsEvent) -> Unit = { ev -> playGameHighlights(ev, actions, scope) }
@@ -227,14 +229,15 @@ fun SportsScreen(
         if (withSearch && searchQuery.isNotBlank()) {
             SportsSearchTab(known, follows, actions, searchQuery)
         } else when (tab) {
-            SportsTab.MINE -> MySportsTab(known, follows, settings, matches, now, use24h, actions, onHighlights, onPick = { tabIndex = SportsTab.FOLLOWING.ordinal })
+            SportsTab.MINE -> MySportsTab(known, follows, settings, matches, now, use24h, actions, onHighlights, onPick = { showTeamPicker = true })
             SportsTab.ALL -> AllEventsTab(events, known, follows, settings, matches, now, use24h, loading, actions, onHighlights)
-            SportsTab.FOLLOWING -> SportsFollowingTab(follows, settings, actions)
+            SportsTab.FOLLOWING -> SportsFollowingTab(follows, actions, onPickTeams = { showTeamPicker = true })
             SportsTab.NETWORKS -> SportsNetworksTab(actions)
         }
     }
 
     if (screenActive && showSettings) SportsSettingsSheet(settings, onDismiss = { showSettings = false })
+    if (screenActive && showTeamPicker) PickYourTeamsSheet(settings, follows, onDismiss = { showTeamPicker = false })
     if (screenActive) GameAlertsOffer()
 }
 
@@ -359,7 +362,7 @@ private fun MySportsTab(
                             ev, follows, now, use24h, settings.hideScores,
                             channels = channelCount(ev, matches),
                             onHighlights = { onHighlights(ev) },
-                        ) { actions.onOpenGame(ev) }
+                        ) { SportsAutoplay.selectGame(ev, actions) }
                     }
                 }
             }
@@ -611,7 +614,7 @@ private fun AllEventsTab(
                     GameCard(
                         ev, follows, now, use24h, settings.hideScores, channels = channelCount(ev, matches),
                         showLeague = false, onHighlights = { onHighlights(ev) },
-                    ) { actions.onOpenGame(ev) }
+                    ) { SportsAutoplay.selectGame(ev, actions) }
                 }
                 if (ready == null || loading && all.isEmpty() && page.nextDay == null && !page.noneAhead) {
                     item { Text("Getting the games…", style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textMuted, modifier = Modifier.padding(vertical = NuvioTokens.Space.s24)) }
@@ -666,7 +669,7 @@ private fun AllEventsTab(
                                         GameCard(
                                             ev, follows, now, use24h, settings.hideScores, channels = channelCount(ev, matches),
                                             showLeague = false, onHighlights = { onHighlights(ev) },
-                                        ) { actions.onOpenGame(ev) }
+                                        ) { SportsAutoplay.selectGame(ev, actions) }
                                     }
                                 }
                             }

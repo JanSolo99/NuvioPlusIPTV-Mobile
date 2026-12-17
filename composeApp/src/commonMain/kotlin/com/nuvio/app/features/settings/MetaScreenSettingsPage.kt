@@ -81,6 +81,7 @@ import nuvio.composeapp.generated.resources.settings_meta_details
 import nuvio.composeapp.generated.resources.settings_meta_details_description
 import nuvio.composeapp.generated.resources.settings_meta_hero_trailer_playback
 import nuvio.composeapp.generated.resources.settings_meta_hero_trailer_playback_description
+import nuvio.composeapp.generated.resources.settings_meta_hero_trailer_playback_description_direct_only
 import nuvio.composeapp.generated.resources.settings_meta_episode_cards
 import nuvio.composeapp.generated.resources.settings_meta_episode_cards_description
 import nuvio.composeapp.generated.resources.settings_meta_episode_style_horizontal
@@ -162,7 +163,13 @@ internal fun LazyListScope.metaScreenSettingsContent(
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_meta_hero_trailer_playback),
-                        description = stringResource(Res.string.settings_meta_hero_trailer_playback_description),
+                        description = stringResource(
+                            if (AppFeaturePolicy.youTubeTrailerPlaybackEnabled) {
+                                Res.string.settings_meta_hero_trailer_playback_description
+                            } else {
+                                Res.string.settings_meta_hero_trailer_playback_description_direct_only
+                            },
+                        ),
                         checked = uiState.heroTrailerPlayback,
                         isTablet = isTablet,
                         onCheckedChange = { MetaScreenSettingsRepository.setHeroTrailerPlayback(it) },
@@ -443,6 +450,7 @@ private fun MetaEpisodeCardStyleSelector(
 ) {
     Column(
         modifier = Modifier
+            .settingsSearchRow(stringResource(Res.string.settings_meta_episode_cards))
             .fillMaxWidth()
             .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = if (isTablet) 18.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),

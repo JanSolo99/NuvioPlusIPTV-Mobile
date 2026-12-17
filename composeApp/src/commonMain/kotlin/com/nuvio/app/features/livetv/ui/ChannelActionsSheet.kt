@@ -58,7 +58,9 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.livetv.data.LiveTvPreferences
 import com.nuvio.app.features.livetv.data.LiveTvRepository
 import com.nuvio.app.features.livetv.model.CustomGroup
+import com.nuvio.app.features.livetv.model.ChannelPlacement
 import com.nuvio.app.features.livetv.model.EpgAssignment
+import com.nuvio.app.features.livetv.model.EpgChannelEntry
 import com.nuvio.app.features.livetv.model.LiveChannel
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
@@ -153,7 +155,8 @@ internal fun ChannelActionsSheet(
             NuvioBottomSheetActionRow(title = stringResource(Res.string.livetv_action_assign_epg), icon = Icons.Filled.Schedule, onClick = { dialog = ChannelDialog.AssignEpg })
             NuvioBottomSheetActionRow(title = stringResource(Res.string.livetv_action_move_to_group), icon = Icons.Filled.FolderOpen, onClick = { dialog = ChannelDialog.MoveToGroup })
             NuvioBottomSheetActionRow(title = stringResource(Res.string.livetv_action_copy_to_group), icon = Icons.Filled.ContentCopy, onClick = { dialog = ChannelDialog.CopyToGroup })
-            if (currentGroupId != null && channel.key in user.channelCopies[currentGroupId].orEmpty()) {
+            if (currentGroupId != null && (channel.key in user.channelCopies[currentGroupId].orEmpty() ||
+            ChannelPlacement.keyFor(channel.key, currentGroupId) in user.channelCopies[currentGroupId].orEmpty())) {
                 NuvioBottomSheetActionRow(
                     title = stringResource(Res.string.livetv_action_remove_copy), icon = Icons.Filled.DeleteOutline,
                     onClick = { close { if (mayEdit()) LiveTvPreferences.removeChannelCopy(currentGroupId, channel.key) } },
@@ -175,7 +178,7 @@ internal fun ChannelActionsSheet(
             onDismiss = { dialog = null; onDismiss() },
             onSave = { number ->
                 if (mayEdit()) {
-                    val original = LiveTvRepository.channels.value.firstOrNull { it.key == channel.key }?.number
+                    val original = LiveTvRepository.channels.value.firstOrNull { it.key == ChannelPlacement.baseKeyOf(channel.key) }?.number
                     LiveTvPreferences.setChannelNumber(channel.key, number?.takeIf { it != original })
                 }
             },
@@ -224,7 +227,7 @@ private fun MoveToGroupDialog(channel: LiveChannel, customGroups: List<CustomGro
     DialogSurface(onDismissRequest = onDismiss, title = stringResource(Res.string.livetv_action_move_to_group)) {
         Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s6)) {
             customGroups.forEach { g ->
-                val inGroup = channel.key in g.channelKeys
+                val inGroup = channel.key in g.channelKeys || ChannelPlacement.keyFor(channel.key, g.id) in g.channelKeys
                 DialogOption(
                     text = g.name,
                     selected = inGroup,
@@ -268,14 +271,30 @@ private fun AssignEpgDialog(channel: LiveChannel, onDismiss: () -> Unit) {
         onDispose { LiveTvRepository.releaseSourceLists() }
     }
     var query by remember { mutableStateOf("") }
-    val current = user.epgOverrides[channel.key]
-    val matched = auto[channel.key]
-    val entries = remember(sources, query) {
+    val current = user.epgOverrides[channel.key] ?: user.epgOverrides[ChannelPlacement.baseKeyOf(channel.key)]
+    val matched = auto[channel.key] ?: auto[ChannelPlacement.baseKeyOf(channel.key)]
+    // The guide channel this channel uses now (your own pick), shown first and ticked when the
+    // list opens: it's usually further down than the first channels each guide shows.
+    val pinned = remember(sources, current, query) {
+        val a = current?.takeIf { !it.isNone && query.isBlank() } ?: return@remember null
+        val src = sources.firstOrNull { it.sourceId == a.sourceId } ?: return@remember null
+        src to (src.channels.firstOrNull { it.id == a.xmltvId } ?: EpgChannelEntry(a.xmltvId, emptyList(), null))
+    }
+    // "Automatic" says which guide channel the app found: name, id and where the guide comes from.
+    val matchedLine = remember(sources, matched) {
+        matched?.let { a ->
+            val src = sources.firstOrNull { it.sourceId == a.sourceId }
+            val name = src?.channels?.firstOrNull { it.id == a.xmltvId }?.displayName
+            listOfNotNull(name?.takeIf { it != a.xmltvId }, a.xmltvId, src?.label).joinToString("  ·  ")
+        }
+    }
+    val entries = remember(sources, query, pinned) {
         val q = query.trim().lowercase()
         // Only the guides switched on for this channel's playlist (its Guides settings).
         sources.filter { it.playlistIds == null || channel.sourceId in it.playlistIds }.flatMap { src ->
             src.channels.asSequence()
                 .filter { q.isEmpty() || it.displayName.lowercase().contains(q) || it.id.lowercase().contains(q) }
+                .filter { e -> pinned == null || pinned.first.sourceId != src.sourceId || pinned.second.id != e.id }
                 .take(if (q.isEmpty()) 40 else 200)
                 .map { src to it }
                 .toList()
@@ -291,13 +310,23 @@ private fun AssignEpgDialog(channel: LiveChannel, onDismiss: () -> Unit) {
             item {
                 DialogOption(
                     text = stringResource(Res.string.livetv_epg_automatic),
-                    description = matched?.let { "${it.xmltvId}" },
+                    description = matchedLine,
                     selected = current == null,
                     onClick = { pick(null) },
                 )
             }
             item {
                 DialogOption(text = stringResource(Res.string.livetv_epg_none), selected = current?.isNone == true, onClick = { pick(EpgAssignment.None) })
+            }
+            pinned?.let { (src, e) ->
+                item(key = "current") {
+                    DialogOption(
+                        text = e.displayName,
+                        description = e.id + "  ·  " + src.label,
+                        selected = true,
+                        onClick = { pick(EpgAssignment(src.sourceId, e.id)) },
+                    )
+                }
             }
             if (loading && sources.isEmpty()) {
                 item { NuvioLoadingIndicator(modifier = Modifier.padding(NuvioTokens.Space.s12)) }

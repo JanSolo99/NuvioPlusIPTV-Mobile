@@ -13,6 +13,7 @@ import coil3.request.CachePolicy
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import com.nuvio.app.core.network.NetworkErrorInterceptor
+import com.nuvio.app.core.diagnostics.LocalCrashReports
 import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
 import com.nuvio.app.core.ui.imageConnectivityChecker
 import com.nuvio.app.features.player.LibassWorkerPolicy
@@ -28,6 +29,17 @@ import io.ktor.client.engine.okhttp.OkHttp
  * before MainActivity.onCreate, and interceptors registered later are ignored.
  */
 class NuvioApplication : Application(), SingletonImageLoader.Factory {
+
+    override fun onCreate() {
+        super.onCreate()
+        val process = if (Build.VERSION.SDK_INT >= 28) Application.getProcessName() else {
+            val manager = getSystemService(android.app.ActivityManager::class.java)
+            manager?.runningAppProcesses?.firstOrNull { it.pid == android.os.Process.myPid() }?.processName
+        }
+        // Only the WireGuard service runs in this process; the app itself starts nothing there.
+        if (process == "$packageName:wireguard_sdk") return
+        LocalCrashReports.install(this)
+    }
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)

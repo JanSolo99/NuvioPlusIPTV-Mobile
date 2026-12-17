@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">Το κανάλι σταμάτησε να στέλνει βίντεο, οπότε επιστρέψατε στη ζωντανή μετάδοση.</string>
+    <string name="livetv_auto_backups">Αυτόματα αντίγραφα ασφαλείας</string>
+    <string name="livetv_auto_backups_description">Αποθηκεύτηκε πριν από συγχρονισμό που θα μπορούσε να αφαιρέσει κάτι · νεότερο %1$s</string>
+    <string name="livetv_auto_backups_subtitle">Ο συγχρονισμός αποθηκεύει αντίγραφο πριν από αλλαγή που θα μπορούσε να αφαιρέσει ομάδες ή αγαπημένα. Κρατούνται τα 3 νεότερα. Επιλέξτε ένα για επαναφορά.</string>
+    <string name="livetv_sports_follow_all_sport">Ακολούθησε και τις %1$d λίγκες %2$s</string>
+    <string name="livetv_sports_following_all_sport">Ακολουθείτε και τις %1$d λίγκες %2$s</string>
+    <string name="livetv_sports_following_some_sport">Ακολουθείτε %1$d από %2$d λίγκες %3$s: ακολουθήστε τις υπόλοιπες</string>
+    <string name="livetv_sports_leagues_all_on">Ενεργοποίηση όλων (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">Απενεργοποίηση όλων (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">Αναζητείται κανάλι για αυτόν τον αγώνα. Θα παίξει μόλις βρεθεί.</string>
+    <string name="livetv_recent_clear">Εκκαθάριση πρόσφατων</string>
+    <string name="livetv_recent_cleared">Τα πρόσφατα εκκαθαρίστηκαν</string>
+    <string name="livetv_recent_remove">Αφαίρεση από τα πρόσφατα</string>
+</resources>

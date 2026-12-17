@@ -167,7 +167,10 @@ private fun MdbListApiKeyRow(
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            modifier = Modifier.settingsSearchRow(stringResource(Res.string.settings_mdb_api_key_title)),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
                 text = stringResource(Res.string.settings_mdb_api_key_title),
                 style = MaterialTheme.typography.bodyLarge,

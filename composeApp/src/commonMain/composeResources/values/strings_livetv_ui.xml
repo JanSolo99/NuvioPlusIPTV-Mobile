@@ -173,4 +173,10 @@
     <string name="livetv_ui_all_groups">All</string>
     <string name="livetv_ui_layout">Layout</string>
     <string name="livetv_ui_pane">Pane</string>
+    <string name="livetv_crash_report_title">Crash Report</string>
+    <string name="livetv_crash_report_description">View, copy or share the last saved app failure.</string>
+    <string name="livetv_crash_report_subtitle">Saved on this device. Android exit records may describe an earlier app version. Sharing is your choice.</string>
+    <string name="livetv_crash_report_loading">Reading the saved report…</string>
+    <string name="livetv_crash_report_empty">No crash has been saved yet. On Android 11 and newer, this also checks Android’s previous process exits. Older Android versions can only show exceptions saved after this feature was installed.</string>
+    <string name="livetv_crash_report_failed">The saved report could not be read. Close this window and try again.</string>
 </resources>

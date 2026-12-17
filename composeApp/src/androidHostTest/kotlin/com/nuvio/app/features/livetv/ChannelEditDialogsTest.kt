@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.livetv.data.LiveTvPreferencesStore
+import com.nuvio.app.features.livetv.model.ChannelPlacement
 import com.nuvio.app.features.livetv.model.LiveChannel
 import com.nuvio.app.features.livetv.model.LiveTvSettings
 import com.nuvio.app.features.livetv.ui.ChannelNumberDialog
@@ -87,10 +88,11 @@ class ChannelEditDialogsTest {
         compose.onNodeWithText("Already copied").assertDoesNotExist()
         compose.onNodeWithText("Sports").performClick()
         compose.runOnIdle {
-            assertEquals(listOf(source.key), preferences.currentUserState().channelCopies["Sports"])
+            // The copy is saved under its own spot tag for the Sports group.
+            assertEquals(listOf(ChannelPlacement.keyFor(source.key, "Sports")), preferences.currentUserState().channelCopies["Sports"])
             val projected = state()
             assertTrue(projected.sections.first { it.group.id == "News" }.channels.any { it.key == source.key })
-            assertEquals(1, projected.sections.first { it.group.id == "Sports" }.channels.count { it.key == source.key })
+            assertEquals(1, projected.sections.first { it.group.id == "Sports" }.channels.count { ChannelPlacement.baseKeyOf(it.key) == source.key })
             assertFalse(shown.value)
         }
     }

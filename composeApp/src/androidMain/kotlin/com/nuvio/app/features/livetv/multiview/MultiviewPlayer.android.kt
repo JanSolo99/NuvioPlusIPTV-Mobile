@@ -107,7 +107,11 @@ internal class MultiviewVideoView(context: Context) : FrameLayout(context) {
         addView(shutter, LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 
-    fun bind(next: ExoPlayer?, secure: Boolean = false) {
+    /**
+     * [window]: draw in a video window (SurfaceView) instead of the texture. HDR panes use one
+     * where they can (see MultiviewHdrWindows): the texture can't show HDR, so it looks dark.
+     */
+    fun bind(next: ExoPlayer?, secure: Boolean = false, window: Boolean = false) {
         if (player === next) return
         player?.run {
             removeListener(listener)
@@ -124,12 +128,12 @@ internal class MultiviewVideoView(context: Context) : FrameLayout(context) {
         } else {
             next.addListener(listener)
             updateAspect(next.videoSize)
-            if (secure) {
+            if (secure || window) {
                 // Secure decoders require a secure SurfaceView. Its normal window z-order keeps
                 // Compose pane borders, channel labels and touch controls above the video.
                 texture.visibility = View.GONE
                 val surfaceView = SurfaceView(context).apply {
-                    setSecure(true)
+                    if (secure) setSecure(true)
                     setZOrderOnTop(false)
                     isFocusable = false
                     isClickable = false

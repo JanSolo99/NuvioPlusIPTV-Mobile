@@ -43,6 +43,8 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
         val requestedIds: Set<String> = emptySet(),
         val excludedGuideTitles: SportsGuideTitleExclusions = SportsGuideTitleExclusions(emptyList()),
         val channelRanking: BackupOrder.Ranking? = null,
+        /** [channels] by key, when the caller already has it (saves building another one each search). */
+        val byKey: Map<String, LiveChannel>? = null,
     )
 
     class Result(val matches: Map<String, List<ChannelMatch>>, val summary: String)
@@ -100,7 +102,7 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
     }
 
     fun match(input: Input): Result {
-        val byKey = input.channels.associateBy { it.key }
+        val byKey = input.byKey ?: input.channels.associateBy { it.key }
         val rank = preferenceRank(input.settings)
         // Resolve each channel at most once across the games and broadcasts in this pass.
         val qualities = HashMap<String, SportsChannelQuality>()
@@ -261,6 +263,32 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
         val slotHits = if (!input.readGuide) guideSlots.map { emptyList() }
             else if (input.onlyEventId != null) guideHitsBySlot(guideSlots, input.gentle, requireComplete = true)
             else runCatching { guideHitsBySlot(guideSlots, input.gentle) }.getOrDefault(guideSlots.map { emptyList() })
+        // A show's cleaned-up text, worked out once however many half-hours and channels it turns up in
+        // (null: studio shows, replays and the like, which never count). Kept by a 64-bit fingerprint of
+        // its title, description and category, so the memo holds the results, not the original text.
+        val textNone = ShowText("", "", false)
+        val showTexts = HashMap<Long, ShowText>()
+        fun showText(p: EpgProgram): ShowText? {
+            val desc = p.description.orEmpty()
+            val key = (((p.title.hashCode().toLong() shl 32) or (desc.hashCode().toLong() and 0xFFFFFFFFL)) * 1_000_003L) +
+                p.category.orEmpty().hashCode()
+            showTexts[key]?.let { return if (it === textNone) null else it }
+            var out: ShowText? = null
+            // The guide's own label for studio shows and replays, when it has one.
+            val cat = norm(p.category.orEmpty())
+            if (!(hasWord(cat, "sports non event") || hasWord(cat, "classic sport event"))) {
+                // Many guides put the match-up in the episode title ("MLB Baseball" / "Cubs at
+                // Cardinals"); it's the first line of the description here: read it with the title.
+                val sub = if ('\n' in desc) desc.substringBefore('\n').takeIf { it.length <= 90 } else null
+                val nt = norm(p.title + (sub?.let { " $it" } ?: ""))
+                if (!SportsCatalog.NOT_LIVE_WORDS.any { hasWord(nt, it) }) {
+                    val nd = norm(desc)
+                    out = ShowText(nt, nd, hasWord(nt, "disc golf") || hasWord(nd, "disc golf"))
+                }
+            }
+            if (showTexts.size < 150_000) showTexts[key] = out ?: textNone
+            return out
+        }
         guideSlots.forEachIndexed { slotIndex, gs ->
             val slot = gs.slot
             val hits = slotHits[slotIndex]
@@ -269,23 +297,18 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
                 val ch = byKey[key] ?: return@mapNotNull null
                 val p = if (input.shiftMs == 0L) p0 else p0.copy(startMs = p0.startMs + input.shiftMs, stopMs = p0.stopMs + input.shiftMs)
                 if (input.excludedGuideTitles.matches(p.title) || fillerOrLoop(ch, p)) return@mapNotNull null
-                // The guide's own label for studio shows and replays, when it has one.
-                val cat = norm(p.category.orEmpty())
-                if (hasWord(cat, "sports non event") || hasWord(cat, "classic sport event")) return@mapNotNull null
-                // Many guides put the match-up in the episode title ("MLB Baseball" / "Cubs at
-                // Cardinals"); it's the first line of the description here: read it with the title.
-                val desc = p.description.orEmpty()
-                val sub = if ('\n' in desc) desc.substringBefore('\n').takeIf { it.length <= 90 } else null
-                val nt = norm(p.title + (sub?.let { " $it" } ?: ""))
-                if (SportsCatalog.NOT_LIVE_WORDS.any { hasWord(nt, it) }) return@mapNotNull null
-                Triple(key, p, nt to norm(desc))
+                val text = showText(p) ?: return@mapNotNull null
+                Triple(key, p, text)
             }
             for (ev in slot) {
                 val t = terms[ev.id] ?: continue
-                for ((key, p, texts) in prepared) {
-                    val (nt, nd) = texts
+                // What this game's words make of each different show's text (the same show is on many channels).
+                val scores = HashMap<ShowText, Int>()
+                for ((key, p, text) in prepared) {
+                    val nt = text.nt
+                    val nd = text.nd
                     // Disc golf shows never count for regular golf.
-                    if (ev.id !in discIds && (hasWord(nt, "disc golf") || hasWord(nd, "disc golf"))) continue
+                    if (ev.id !in discIds && text.discGolf) continue
                     val inSlot = p.startMs <= ev.startMs + 60 * MINUTE &&
                         p.stopMs >= ev.startMs + 15 * MINUTE && (cardSearch.isEmpty() || p.startMs >= ev.startMs - 100 * MINUTE)
                     val card = cardSearch[ev.id]
@@ -297,7 +320,7 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
                         t.fightB.any { hasWord(nt, it) || hasWord(nd, it) }
                     if (!inSlot && (!(sameCard || sameFight) || p.startMs !in (ev.startMs - 6 * HOUR)..(ev.startMs + 6 * HOUR))) continue
                     val exactGuideTitle = ev.source == EventSource.GUIDE && norm(cleanTitle(p.title)) == norm(cleanTitle(ev.title))
-                    var score = if (sameCard || exactGuideTitle) 100 else t.scoreText(nt, nd)
+                    var score = if (sameCard || exactGuideTitle) 100 else scores.getOrPut(text) { t.scoreText(nt, nd) }
                     if (ev.source == EventSource.GUIDE && !exactGuideTitle && !sameCard && !sameFight) continue
                     // No start time (a race weekend, a tournament): a show on now that names this
                     // event, or the competition when nothing else of its kind is on.
@@ -383,7 +406,16 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
             }
             candidates[n] = list
         }
+        // What's on now, as text to compare with: worked out once per channel and slot, not again for
+        // every game, network and sport word (a network like ESPN is on hundreds of channels).
+        class NowText(val show: String, val title: String, val disc: Boolean)
+        val sportyByLeague = HashMap<String, List<String>>()
         networkEvents.groupBy { it.startMs / (30 * MINUTE) }.forEach { (_, slot) ->
+            val nowTexts = HashMap<String, NowText>()
+            fun nowTextOf(key: String, p: EpgProgram): NowText = nowTexts.getOrPut(key) {
+                val show = norm(p.title + " " + (p.episode ?: ""))
+                NowText(show, norm(p.title), hasWord(show, "disc golf"))
+            }
             val at = slot.minOf { it.startMs } + 20 * MINUTE
             // Your own channel for a network counts even when no channel is named like it (Sky
             // Sports F1 for "Apple TV"): nothing to look through, but the pick still applies.
@@ -398,7 +430,7 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
             }.getOrElse { if (input.onlyEventId != null) throw it else emptyMap() }
             for (ev in slot) {
                 val league = SportsCatalog.league(ev.leagueId) ?: continue
-                val sporty = (league.guideWords + SPORT_WORDS).map { norm(it).trim() }
+                val sporty = sportyByLeague.getOrPut(league.id) { (league.guideWords + SPORT_WORDS).map { norm(it).trim() } }
                 for (b in ev.broadcasts) {
                     val n = networkKey(b)
                     input.settings.networkChannels[n]?.let { key -> add(ev.id, key, 75, "Your channel for $b", onNow[key]) }
@@ -408,16 +440,17 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
                     val ranked = candidates[n].orEmpty()
                         .map { ch ->
                             val p = onNow[ch.key]
-                            val showText = p?.let { norm(it.title + " " + (it.episode ?: "")) }
+                            val nowText = p?.let { nowTextOf(ch.key, it) }
+                            val showText = nowText?.show
                             val score = when {
-                                ev.id !in discIds && showText != null && hasWord(showText, "disc golf") -> 0
+                                ev.id !in discIds && nowText != null && nowText.disc -> 0
                                 ev.id in cardSearch && (nonFightBroadcast(norm(ch.name)) || showText?.let(::nonFightBroadcast) == true) -> 0
                                 otherNumberedCard(cardSearch[ev.id], norm(ch.name)) || otherNumberedCard(cardSearch[ev.id], showText) -> 0
                                 p == null -> if (keys.size < 400 && national) 45 else 0
                                 input.excludedGuideTitles.matches(p.title) -> 0
                                 // The guide says it's a different game: not this one.
                                 terms[ev.id]?.otherGame(showText!!) == true -> 0
-                                sporty.any { hasWord(norm(p.title), it) } && SportsCatalog.NOT_LIVE_WORDS.none { hasWord(norm(p.title), it) } ->
+                                sporty.any { hasWord(nowText!!.title, it) } && SportsCatalog.NOT_LIVE_WORDS.none { hasWord(nowText!!.title, it) } ->
                                     if (national) 62 else 52
                                 else -> 0
                             }
@@ -650,6 +683,9 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
     // ------------------------------------------------------------------ the guide, read once
 
     /** One half-hour of games: its guide window and every word its games are looked for by. */
+    /** A guide show's title (with the match-up line some guides put first in the description) and description, cleaned up for matching. */
+    private class ShowText(val nt: String, val nd: String, val discGolf: Boolean)
+
     private class GuideSlot(
         val slot: List<SportsEvent>,
         val fromMs: Long,
@@ -698,14 +734,24 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
         // most 80 ms), so the search uses about half a core instead of a whole one while nobody waits on it.
         var rows = 0
         var since = kotlin.time.TimeSource.Monotonic.markNow()
+        // A guide repeats itself: the same show (title and description) is on many channels and
+        // times, so what its text matched is worked out once. Keyed by a 64-bit fingerprint of the
+        // text, so no text is kept.
+        val none = HashSet<String>()
+        val memo = HashMap<Long, HashSet<String>>()
+        fun matchedFor(title: String, descr: String?): Set<String>? {
+            val key = (title.hashCode().toLong() shl 32) or ((descr?.hashCode() ?: 0).toLong() and 0xFFFFFFFFL)
+            memo[key]?.let { return if (it === none) null else it }
+            val m = wordIndex.matched(norm(title), if (descr.isNullOrEmpty()) "" else norm(descr))
+            if (memo.size < GUIDE_MEMO_MAX) memo[key] = m ?: none
+            return m
+        }
         db.scanListings(slots.minOf { it.fromMs }, slots.maxOf { it.toMs }, slots.minOf { it.minStopMs }, requireComplete) { ch, start, stop, title, descr, cat ->
             if (gentle && ++rows % 1000 == 0) {
                 SportsPlatform.pause(since.elapsedNow().inWholeMilliseconds.coerceIn(3L, 80L))
                 since = kotlin.time.TimeSource.Monotonic.markNow()
             }
-            val nt = norm(title)
-            val nd = if (descr.isNullOrEmpty()) "" else norm(descr)
-            val m = wordIndex.matched(nt, nd) ?: return@scanListings
+            val m = matchedFor(title, descr) ?: return@scanListings
             for (i in slots.indices) {
                 val s = slots[i]
                 if (start < s.fromMs || start >= s.toMs || stop <= s.minStopMs) continue
@@ -879,6 +925,8 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
     }
 
     companion object {
+        /** Most different shows remembered during one guide read (a guide has about a quarter as many as it has rows). */
+        private const val GUIDE_MEMO_MAX = 200_000
         private val FIGHT_STUDIO = listOf("countdown", "weigh in", "weigh ins", "press conference", "post show", "post fight show", "preview")
         private fun nonFightBroadcast(text: String): Boolean =
             FIGHT_STUDIO.any { hasWord(text, it) } || SportsCatalog.NOT_LIVE_WORDS.any { hasWord(text, it) }

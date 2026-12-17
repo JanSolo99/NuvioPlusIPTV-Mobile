@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">Saluran berhenti mengirim video, jadi kembali ke siaran langsung.</string>
+    <string name="livetv_auto_backups">Cadangan otomatis</string>
+    <string name="livetv_auto_backups_description">Disimpan sebelum sinkronisasi yang bisa menghapus sesuatu · terbaru %1$s</string>
+    <string name="livetv_auto_backups_subtitle">Sinkronisasi menyimpan cadangan sebelum perubahan yang bisa menghapus grup atau favorit. 3 terbaru disimpan. Pilih satu untuk memulihkannya.</string>
+    <string name="livetv_sports_follow_all_sport">Ikuti semua %1$d liga %2$s</string>
+    <string name="livetv_sports_following_all_sport">Mengikuti semua %1$d liga %2$s</string>
+    <string name="livetv_sports_following_some_sport">Mengikuti %1$d dari %2$d liga %3$s: ikuti sisanya</string>
+    <string name="livetv_sports_leagues_all_on">Aktifkan semua (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">Matikan semua (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">Mencari saluran untuk pertandingan ini. Akan diputar begitu ditemukan.</string>
+    <string name="livetv_recent_clear">Hapus yang baru ditonton</string>
+    <string name="livetv_recent_cleared">Yang baru ditonton dihapus</string>
+    <string name="livetv_recent_remove">Hapus dari yang baru ditonton</string>
+</resources>

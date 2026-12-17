@@ -46,7 +46,7 @@ actual object TmdbSettingsStorage {
     private var preferences: SharedPreferences? = null
 
     fun initialize(context: Context) {
-        preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        preferences = com.nuvio.app.features.sharing.SharingPreferences("native:nuvio_tmdb_settings", context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE))
     }
 
     actual fun loadEnabled(): Boolean? = loadBoolean(enabledKey)

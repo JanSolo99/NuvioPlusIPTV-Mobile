@@ -14,6 +14,10 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.plugins.PluginsUiState
 import com.nuvio.app.features.livetv.ondemand.OnDemandStreams
 import com.nuvio.app.features.servers.ServerStreams
+import com.nuvio.app.features.usenet.BuiltInUsenetOrder
+import com.nuvio.app.features.usenet.UsenetPlayback
+import com.nuvio.app.features.usenet.UsenetRepository
+import com.nuvio.app.features.usenet.UsenetStreamSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +26,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -35,6 +40,21 @@ object StreamsRepository {
     private var activeRequestKey: String? = null
     private val recovery = ActiveStreamRecovery(scope) { ProfileRepository.activeProfileId }
     private var armRecovery: (() -> Unit)? = null
+    // Add-ons failed and only On Demand copies came back: one automatic retry per open.
+    private var onDemandOnlyRetryJob: Job? = null
+    private var onDemandOnlyRetried = false
+
+    init {
+        // A release that just failed for good, or played, is relabelled and moved in the list on screen.
+        scope.launch {
+            UsenetPlayback.outcomeChanges.drop(1).collect {
+                _uiState.update { current ->
+                    val groups = UsenetPlayback.arrangeOutcomes(current.groups)
+                    if (groups === current.groups) current else current.copy(groups = groups)
+                }
+            }
+        }
+    }
 
     fun requestToken(
         type: String,
@@ -103,6 +123,9 @@ object StreamsRepository {
         recovery.cancel()
         armRecovery = null
         activeJob?.cancel()
+        onDemandOnlyRetryJob?.cancel()
+        onDemandOnlyRetryJob = null
+        if (!recovering) onDemandOnlyRetried = false
         if (!recovering) _uiState.value = StreamsUiState(requestToken = requestToken)
 
         PlayerSettingsRepository.ensureLoaded()
@@ -181,8 +204,10 @@ object StreamsRepository {
             repositories = pluginUiState.repositories,
             groupByRepository = pluginUiState.groupStreamsByRepository,
         )
+        // Built-in sources are searched on play, so a title can play even with no addon installed.
+        val usenetSource = if (isNativeServerRequest) null else UsenetStreamSource.create(type, videoId, season, episode, parentMetaId)
 
-        if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty() && serverSources.isEmpty()) {
+        if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
             _uiState.value = StreamsUiState(
                 requestToken = requestToken,
                 isAnyLoading = false,
@@ -201,12 +226,13 @@ object StreamsRepository {
                     addonName = addon.displayTitle.ifBlank { manifest.name },
                     addonId = addon.streamAddonInstanceId(manifest.id),
                     manifest = manifest,
+                    manifestUrl = addon.manifestUrl,
                 )
             }
 
         log.d { "Found ${streamAddons.size} addons for stream type=$type id=$videoId" }
 
-        if (streamAddons.isEmpty() && pluginProviderGroups.isEmpty() && serverSources.isEmpty()) {
+        if (streamAddons.isEmpty() && pluginProviderGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
             _uiState.value = StreamsUiState(
                 requestToken = requestToken,
                 isAnyLoading = false,
@@ -225,8 +251,15 @@ object StreamsRepository {
             streamAddons = streamAddons,
             serverSources = serverSources,
             pluginProviderGroups = pluginProviderGroups,
+            usenetSource = usenetSource,
         )
-        val installedAddonOrder = streamAddons.map { it.addonName }
+        // Built-in Usenet is listed where it was placed among the addons, and counts as one for auto-play.
+        val installedAddonOrder = BuiltInUsenetOrder.sourceOrder(
+            addonNames = streamAddons.map { it.addonName },
+            addonUrls = streamAddons.map { it.manifestUrl },
+            usenetName = usenetSource?.addonName,
+            addonsAbove = UsenetRepository.sources().addonsAbove,
+        )
         val initialGroups = StreamAutoPlaySelector.orderAddonStreams(streamAddons.map { addon ->
             AddonStreamGroup(
                 addonName = addon.addonName,
@@ -241,7 +274,8 @@ object StreamsRepository {
                 streams = emptyList(),
                 isLoading = true,
             )
-        } + serverSources.map { it.loadingGroup() }, installedAddonOrder, preferredGroupIds)
+        } + serverSources.map { it.loadingGroup() } + listOfNotNull(usenetSource?.loadingGroup()),
+            installedAddonOrder, preferredGroupIds)
             .let { if (recovering) it.recoveringGroups(currentState) else it }
         val isInitiallyLoading = initialGroups.any { it.isLoading }
         _uiState.value = if (recovering) currentState.copy(
@@ -273,6 +307,7 @@ object StreamsRepository {
 
             val installedAddonNames = installedAddonOrder.toSet()
             val installedAddonIds = streamAddons.map { it.addonId }.toSet()
+            val autoPlayAddonIds = installedAddonIds + listOfNotNull(usenetSource?.addonId)
             var autoSelectTriggered = false
             var timeoutElapsed = false
             fun evaluateAutoPlay(bingeGroupOnly: Boolean = false): StreamAutoPlayEvaluation =
@@ -362,7 +397,7 @@ object StreamsRepository {
                 if (
                     _uiState.value.groups.areAutoPlaySourcesLoaded(
                         source = playerSettings.streamAutoPlaySource,
-                        installedAddonIds = installedAddonIds,
+                        installedAddonIds = autoPlayAddonIds,
                     )
                 ) {
                     settleAutoPlay(evaluateAutoPlay())
@@ -370,10 +405,12 @@ object StreamsRepository {
             }
 
             fun presentStreamGroup(group: AddonStreamGroup): AddonStreamGroup {
+                // Results held from earlier predate releases tried since: label and arrange them again.
+                val arrangedGroup = UsenetPlayback.arrangeOutcomes(group)
                 val badgeGroup = StreamBadgePresentation.apply(
-                    groups = listOf(group),
+                    groups = listOf(arrangedGroup),
                     rules = streamBadgeRules,
-                ).firstOrNull() ?: group
+                ).firstOrNull() ?: arrangedGroup
                 return DebridStreamPresentation.apply(
                     groups = listOf(badgeGroup),
                     settings = debridSettings,
@@ -532,6 +569,9 @@ object StreamsRepository {
                 settleAutoPlay(evaluateAutoPlay())
             }
             timeoutJob?.cancel()
+            noteOnDemandOnly(requestKey) {
+                load(type, videoId, parentMetaId, season, episode, manualSelection, forceRefresh = false, recovering = true)
+            }
         }
         val request = ActiveStreamRecovery.Request(profile, checkNotNull(activeJob), recoveryRevision,
             hasFailures = { _uiState.value.hasSourceFailures() || StreamSearchSessions.hasFailures(profile, searchTargets) },
@@ -540,6 +580,32 @@ object StreamsRepository {
             if (activeRequestKey == requestKey && ProfileRepository.activeProfileId == profile) recovery.watch(request)
         }
         armRecovery?.invoke()
+    }
+
+    /**
+     * Your add-ons didn't answer (often a VPN address they refuse or limit for a moment), so the list
+     * holds only On Demand copies. Say so, try the add-ons once more after a short pause (nothing
+     * auto-plays from that retry), then leave Refresh for later tries.
+     */
+    private fun noteOnDemandOnly(requestKey: String, retry: () -> Unit) {
+        val state = _uiState.value
+        val withStreams = state.groups.filter { it.streams.isNotEmpty() }
+        val onlyOnDemand = withStreams.isNotEmpty() && withStreams.all { it.addonId == OnDemandStreams.GROUP_ID }
+        val addonsFailed = state.groups.any { it.addonId != OnDemandStreams.GROUP_ID && !it.error.isNullOrBlank() }
+        if (!onlyOnDemand || !addonsFailed) {
+            if (state.sourceNotice != null) _uiState.update { it.copy(sourceNotice = null) }
+            return
+        }
+        if (onDemandOnlyRetried) {
+            _uiState.update { it.copy(sourceNotice = StreamsSourceNotice.AddonsFailed) }
+            return
+        }
+        onDemandOnlyRetried = true
+        _uiState.update { it.copy(sourceNotice = StreamsSourceNotice.AddonsRetrying) }
+        onDemandOnlyRetryJob = scope.launch {
+            delay(3_000L)
+            if (activeRequestKey == requestKey) retry()
+        }
     }
 
     fun selectFilter(addonId: String?) {

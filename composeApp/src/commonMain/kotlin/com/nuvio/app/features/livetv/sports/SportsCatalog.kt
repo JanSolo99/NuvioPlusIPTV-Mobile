@@ -1,6 +1,9 @@
 package com.nuvio.app.features.livetv.sports
 
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Every league and sport the Sports page knows. ESPN's free feed covers most of them (scores,
@@ -195,6 +198,7 @@ object SportsCatalog {
         soc("uefa.weuro", "Women's Euro", "WEURO", listOf("Women's Euro", "Women's European Championship"), color = 0xFF143CDB, women = true, national = true),
         soc("uefa.w.nations", "Women's Nations League", "WUNL", listOf("Women's Nations League"), color = 0xFF0E1B4D, women = true, national = true),
         soc("fifa.friendly.w", "Women's International Friendlies", "W FRIEND", listOf("Women's International", "Women's Friendly"), color = 0xFF33415C, women = true, national = true),
+        soc("concacaf.womens.championship", "CONCACAF W Championship", "W CHAMP", listOf("Concacaf W Championship", "CONCACAF Women's Championship"), color = 0xFF7A1F5C, women = true, national = true),
         // More from ESPN: Brazil's state leagues, the other World Cup qualifiers and continental
         // cups, US college soccer. (Ireland, Northern Ireland, Wales, Scottish League One and Two
         // and Switzerland aren't on ESPN any more: they come from TheSportsDB's files.)
@@ -408,9 +412,14 @@ object SportsCatalog {
         private set
     @Volatile private var extraById: Map<String, League> = emptyMap()
 
+    private val _extraVersion = MutableStateFlow(0)
+    /** Goes up when the data leagues arrive or change, so screens can rebuild league lists. */
+    val extraVersion: StateFlow<Int> = _extraVersion.asStateFlow()
+
     fun setExtra(list: List<League>) {
         extraById = list.associateBy { it.id }
         extra = list
+        _extraVersion.value = _extraVersion.value + 1
     }
 
     /** Every league, built in and from the data. */
@@ -519,6 +528,16 @@ object SportsCatalog {
             !inRegion && "+${league.id}" in s.hiddenLeagues -> true
             else -> inRegion
         }
+    }
+
+    /**
+     * Turns every one of [leagues] on or off for All Events in one go. Leagues you follow are left
+     * as they are (they always show, see [shown]).
+     */
+    fun setShown(leagues: Collection<League>, on: Boolean, followed: Set<String>, s: SportsSettings): SportsSettings {
+        var out = s
+        for (l in leagues) if (l.id !in followed && shown(l, out) != on) out = toggleShown(l, out)
+        return out
     }
 
     /** [s] with [league] turned on or off for All Events (see [shown] for how the choice is stored). */

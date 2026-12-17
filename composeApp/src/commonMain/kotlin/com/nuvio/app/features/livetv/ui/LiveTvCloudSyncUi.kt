@@ -31,6 +31,9 @@ import com.nuvio.app.features.settings.SettingsGroupDivider
 import com.nuvio.app.features.settings.SettingsNavigationRow
 import com.nuvio.app.features.settings.SettingsSwitchRow
 import nuvio.composeapp.generated.resources.livetv_ui_cancel
+import nuvio.composeapp.generated.resources.sharing_choose_what_syncs
+import nuvio.composeapp.generated.resources.sharing_choose_what_syncs_summary
+import nuvio.composeapp.generated.resources.sharing_parts_on
 import nuvio.composeapp.generated.resources.livetv_ui_continue
 import nuvio.composeapp.generated.resources.livetv_ui_sync_choose_msg
 import nuvio.composeapp.generated.resources.livetv_ui_sync_combine
@@ -115,7 +118,7 @@ internal fun LiveTvCloudSyncPrompts() {
 }
 
 @Composable
-private fun syncPartLabel(part: SyncPart): String = stringResource(when (part) {
+internal fun syncPartLabel(part: SyncPart): String = stringResource(when (part) {
     SyncPart.LOGINS -> Res.string.livetv_ui_syncpart_logins
     SyncPart.VPN -> Res.string.livetv_ui_syncpart_vpn
     SyncPart.FAVORITES -> Res.string.livetv_ui_syncpart_favorites
@@ -127,7 +130,7 @@ private fun syncPartLabel(part: SyncPart): String = stringResource(when (part) {
 })
 
 @Composable
-private fun syncPartDescription(part: SyncPart): String = stringResource(when (part) {
+internal fun syncPartDescription(part: SyncPart): String = stringResource(when (part) {
     SyncPart.LOGINS -> Res.string.livetv_ui_syncpart_logins_desc
     SyncPart.VPN -> Res.string.livetv_ui_syncpart_vpn_desc
     SyncPart.FAVORITES -> Res.string.livetv_ui_syncpart_favorites_desc
@@ -142,14 +145,15 @@ private enum class CloudConfirm { Off, Delete, Earlier }
 
 /** Live TV settings: the Setup Sync card (what to sync, turn on or off, sync now, earlier copy, delete). */
 @Composable
-internal fun LiveTvCloudSyncSection(isTablet: Boolean) {
+internal fun LiveTvCloudSyncSection(isTablet: Boolean, inSharing: Boolean = false) {
     val tokens = MaterialTheme.nuvio
     val state by remember { LiveTvCloudSync.start(); LiveTvCloudSync.state }.collectAsStateWithLifecycle()
     var confirm by remember { mutableStateOf<CloudConfirm?>(null) }
     val partsRevision by SyncParts.revision.collectAsStateWithLifecycle()
     val partOn = remember(partsRevision) { SyncPart.entries.associateWith { SyncParts.isOn(it) } }
 
-    NuvioSectionLabel(
+    // On Profiles & Sync the card above already names it.
+    if (!inSharing) NuvioSectionLabel(
         text = stringResource(Res.string.livetv_ui_sync_title),
         modifier = Modifier.padding(horizontal = NuvioTokens.Radius.card).padding(top = NuvioTokens.Space.s16, bottom = NuvioTokens.Space.s10),
     )
@@ -204,7 +208,16 @@ internal fun LiveTvCloudSyncSection(isTablet: Boolean) {
                     text = stringResource(Res.string.livetv_ui_sync_what),
                     modifier = Modifier.padding(horizontal = NuvioTokens.Space.s16).padding(top = NuvioTokens.Space.s12, bottom = NuvioTokens.Space.s6),
                 )
-                SyncPart.entries.forEach { part ->
+                if (com.nuvio.app.features.sharing.SharingPlatform.available && !inSharing) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsNavigationRow(
+                        title = stringResource(Res.string.sharing_choose_what_syncs),
+                        description = stringResource(Res.string.sharing_parts_on, SyncPart.entries.count { partOn[it] == true }, SyncPart.entries.size) +
+                            " · " + stringResource(Res.string.sharing_choose_what_syncs_summary),
+                        isTablet = isTablet,
+                        onClick = { com.nuvio.app.features.sharing.SharingLaunch.pending.value = true },
+                    )
+                } else SyncPart.entries.forEach { part ->
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = syncPartLabel(part),

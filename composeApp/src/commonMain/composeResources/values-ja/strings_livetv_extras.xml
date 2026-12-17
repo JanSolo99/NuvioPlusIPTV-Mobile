@@ -9,4 +9,5 @@
     <string name="livetv_show_on_profiles_description">ここでオフにしたプロフィールには、%1$sのチャンネル、On Demand、Sportsが表示されません。プレイリスト自体は全員に残ります</string>
     <string name="livetv_vod_hide_non_english">英語以外の作品を非表示</string>
     <string name="livetv_vod_hide_non_english_description">英語以外の言語で制作された映画やシリーズを除外します（TMDB とプロバイダーの言語グループ・ラベルで判定）。非表示の作品は読み込みも検索もされません。</string>
+    <string name="livetv_sort_a_z">名前順に並べ替え（A–Z）</string>
 </resources>

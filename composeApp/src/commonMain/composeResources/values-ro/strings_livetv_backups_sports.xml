@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">Canalul a încetat să trimită video, așa că s-a revenit la transmisia live.</string>
+    <string name="livetv_auto_backups">Copii de rezervă automate</string>
+    <string name="livetv_auto_backups_description">Salvate înainte de o sincronizare care ar fi putut elimina ceva · cea mai nouă %1$s</string>
+    <string name="livetv_auto_backups_subtitle">Sincronizarea salvează o copie înainte de o schimbare care ar putea elimina grupuri sau favorite. Se păstrează cele mai noi 3. Alege una pentru a o restaura.</string>
+    <string name="livetv_sports_follow_all_sport">Urmărește toate cele %1$d ligi de %2$s</string>
+    <string name="livetv_sports_following_all_sport">Urmărești toate cele %1$d ligi de %2$s</string>
+    <string name="livetv_sports_following_some_sport">Urmărești %1$d din %2$d ligi de %3$s: urmărește restul</string>
+    <string name="livetv_sports_leagues_all_on">Pornește toate (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">Oprește toate (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">Se caută un canal pentru acest meci. Pornește imediat ce este găsit.</string>
+    <string name="livetv_recent_clear">Șterge vizionate recent</string>
+    <string name="livetv_recent_cleared">Vizionatele recent au fost șterse</string>
+    <string name="livetv_recent_remove">Elimină din vizionate recent</string>
+</resources>

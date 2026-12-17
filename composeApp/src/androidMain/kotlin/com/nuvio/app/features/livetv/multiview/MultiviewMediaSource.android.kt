@@ -112,7 +112,9 @@ internal fun multiviewMediaSource(
                 it.equals("User-Agent", true) || it.equals("Referer", true) || it.equals("Origin", true)
             } + protection.licenseHeaders
             // createHttpDataSourceFactory returns the VPN-wrapped OkHttp HttpDataSource.Factory.
-            val protectedLicenseFactory = PlayerPlaybackNetworking.createHttpDataSourceFactory(licenseHeaders, recordDiagnostics = false) as HttpDataSource.Factory
+            val protectedLicenseFactory = PlayerPlaybackNetworking.createHttpDataSourceFactory(
+                licenseHeaders, recordDiagnostics = false, recordVpnMedia = false,
+            ) as HttpDataSource.Factory
             factory.setDrmSessionManagerProvider(DefaultDrmSessionManagerProvider().apply {
                 setDrmHttpDataSourceFactory(protectedLicenseFactory)
             })

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Recordings: a series' backup channels (catch-up from another playlist) -->
+    <string name="livetv_series_backup_row">بیک اپ چینلز: %1$s</string>
+    <string name="livetv_series_backup_title">بیک اپ چینلز</string>
+    <string name="livetv_series_backup_automatic">خودکار</string>
+    <string name="livetv_series_backup_automatic_count">خودکار (%1$d)</string>
+    <string name="livetv_series_backup_off">بند</string>
+    <string name="livetv_series_backup_none">کوئی نہیں ملا</string>
+    <string name="livetv_series_backup_help">%1$s: اگر تمام کوششوں کے بعد بھی %2$s پر کیچ اپ ناکام ہو جائے تو قسط نیچے دی گئی پہلی کام کرنے والی کاپی سے محفوظ کی جاتی ہے۔ کاپیاں آپ کی چینل ترتیب کے مطابق خودکار طور پر ملتی ہیں۔ کسی کاپی کو چھوڑنے کے لیے اس کا نشان ہٹائیں۔</string>
+    <string name="livetv_series_backup_detail">اگر کیچ اپ ناکام ہو تو اقساط %1$s سے محفوظ کی جاتی ہیں۔</string>
+    <string name="livetv_series_backup_detail_off">اس سیریز کے لیے بیک اپ چینلز بند ہیں۔</string>
+    <string name="livetv_series_backup_no_catchup">%1$s · کیچ اپ نہیں، استعمال نہیں ہو سکتا</string>
+    <string name="livetv_series_backup_none_found">آپ کی دوسری پلے لسٹس میں اس چینل کی کوئی کاپی نہیں</string>
+    <string name="livetv_series_backup_switching">\"%1$s\" کا کیچ اپ %2$s پر ناکام ہو گیا۔ اسے %3$s سے محفوظ کیا جا رہا ہے۔</string>
+    <string name="livetv_series_backup_no_catchup_notice">اس کاپی میں کیچ اپ نہیں، اس لیے اسے استعمال نہیں کیا جا سکتا۔</string>
+    <string name="livetv_series_backup_close">بند کریں</string>
+</resources>

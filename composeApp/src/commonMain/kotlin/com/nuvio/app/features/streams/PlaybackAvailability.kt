@@ -18,6 +18,8 @@ import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginsUiState
 import com.nuvio.app.features.servers.ServerRepository
 import com.nuvio.app.features.servers.ServerStreams
+import com.nuvio.app.features.usenet.UsenetRepository
+import com.nuvio.app.features.usenet.UsenetStreamSource
 
 internal fun AddonManifest.supportsStream(type: String, videoId: String): Boolean =
     supportsResource("stream", type, videoId)
@@ -38,7 +40,9 @@ internal class PlaybackAvailability(
         hasCompatiblePlaybackSource(addons, plugins, type, videoId) ||
             MetaDetailsRepository.findEmbeddedStreams(videoId).isNotEmpty() ||
             ServerStreams.canServe(type, videoId) ||
-            (!ServerStreams.isNativeRequest(videoId) && OnDemandStreams.mayServe(type))
+            (!ServerStreams.isNativeRequest(videoId) && OnDemandStreams.mayServe(type)) ||
+            // Built-in sources are searched on play, so a title can play even with no addon installed.
+            UsenetStreamSource.create(type, videoId, season = null, episode = null) != null
 
     fun canPlay(
         type: String,
@@ -92,7 +96,11 @@ internal fun rememberPlaybackAvailability(): PlaybackAvailability {
     val onDemandHasContent by OnDemandRepository.hasContent.collectAsStateWithLifecycle()
     val liveTvSettings by LiveTvPreferences.settings.collectAsStateWithLifecycle()
     val onDemandOn = liveTvSettings.onDemandEnabled && liveTvSettings.onDemandInStreams
-    return remember(addons, plugins, downloads, servers.revision, onDemandHasContent, onDemandOn) {
+    val usenet by remember {
+        UsenetRepository.ensureLoaded()
+        UsenetRepository.uiState
+    }.collectAsStateWithLifecycle()
+    return remember(addons, plugins, downloads, servers.revision, onDemandHasContent, onDemandOn, usenet.sources.ready) {
         PlaybackAvailability(addons.addons, plugins)
     }
 }

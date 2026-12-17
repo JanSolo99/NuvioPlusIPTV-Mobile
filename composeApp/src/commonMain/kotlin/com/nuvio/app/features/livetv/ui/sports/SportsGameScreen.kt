@@ -110,6 +110,7 @@ import com.nuvio.app.features.livetv.sports.Side
 import com.nuvio.app.features.livetv.sports.Sport
 import com.nuvio.app.features.livetv.sports.ChannelPickerSearchResult
 import com.nuvio.app.features.livetv.sports.channelPickerSearchResults
+import com.nuvio.app.features.livetv.sports.SportsAutoplay
 import com.nuvio.app.features.livetv.sports.SportsCatalog
 import com.nuvio.app.features.livetv.sports.SportsEvent
 import com.nuvio.app.features.livetv.sports.SportsPlayer
@@ -543,9 +544,11 @@ private fun GameBody(ev: SportsEvent, gameActions: SportsActions, active: Boolea
                             when (sport) { Sport.TENNIS -> "Matches"; Sport.FIGHTING -> "Fight card"; Sport.GOLF -> "Leaderboard"; else -> "Results" },
                             style = MaterialTheme.typography.titleSmall, color = tokens.colors.textPrimary, fontWeight = FontWeight.Bold,
                         )
+                        // A fight card's weight classes ("Middleweight") get room to be read.
+                        val posWidth = if (ev.standings.any { it.pos.length > 4 }) 96.dp else 44.dp
                         ev.standings.forEach { st ->
                             Row(modifier = Modifier.fillMaxWidth().padding(vertical = NuvioTokens.Space.s2), verticalAlignment = Alignment.CenterVertically) {
-                                Text(st.pos, style = MaterialTheme.typography.labelMedium, color = if (st.pos == "LIVE") SportsLiveRed else tokens.colors.textMuted, modifier = Modifier.width(44.dp))
+                                Text(st.pos, style = MaterialTheme.typography.labelMedium, color = if (st.pos == "LIVE") SportsLiveRed else tokens.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(posWidth).padding(end = 6.dp))
                                 Text(st.name, style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 st.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = tokens.colors.textSecondary) }
                             }
@@ -600,7 +603,7 @@ private fun GameBody(ev: SportsEvent, gameActions: SportsActions, active: Boolea
                 val firstReplay = replays.firstOrNull()
                 val main: Pair<String, () -> Unit>? = when {
                     ev.state == GameState.POST && firstReplay != null -> (if (firstReplay.how.startsWith("Full game") || firstReplay.how.startsWith(SportsVideos.Kind.REPLAY.label)) "Play full replay" else "Play " + firstReplay.how.substringBefore(" · ").lowercase()) to { playVideo(firstReplay) }
-                    ev.state != GameState.POST && firstChannel != null -> "Watch" to { actions.onPlay(firstChannel.channel, ev.title) }
+                    ev.state != GameState.POST && firstChannel != null -> "Watch" to { SportsAutoplay.watch(ev, actions, matches.ifEmpty { gameMatches }) }
                     else -> null
                 }
                 if (main != null || (isMultiviewSupported && ev.state == GameState.LIVE)) {
@@ -1444,7 +1447,7 @@ internal fun TeamSheet(team: TeamInfo, actions: SportsActions, onDismiss: () -> 
             ) {
                 if (list.isEmpty()) item { Text("No games known yet.", style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textMuted) }
                 items(list, key = { it.id }) { ev ->
-                    GameCard(ev, follows, now, use24h, settings.hideScores, channels = null) { onDismiss(); actions.onOpenGame(ev) }
+                    GameCard(ev, follows, now, use24h, settings.hideScores, channels = null) { onDismiss(); SportsAutoplay.selectGame(ev, actions) }
                 }
             }
         }

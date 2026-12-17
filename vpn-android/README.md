@@ -29,6 +29,8 @@ Profiles are encrypted with the device’s Android Keystore. HomelessBrian’s S
 
 ## Integration and verification
 
+Waiting reports keep a bounded probe summary and fixed-label request stages (`gstatic`, `cloudflare`, `trace`). `dial` covers the private DNS lookup and TCP connection together; `pending` means that private dialer had not started. TLS, response headers and trace-body reads are distinguished without including URLs, profile addresses, error text or response bodies. These diagnostics do not change tunnel verification or routing.
+
 Keep `vpn-core` and `vpn-android` source in sync across the two repositories. The Java core owns route selection, profile preflight, encryption envelopes and versioned settings. Android owns the Keystore, playback gate, settings UI, private playback proxy and app-scoped VPN service. Host adapters connect these to the players and Setup Sync.
 
 While a player is open, a previously flowing but quiet tunnel receives a bounded stall check. Several consecutive failures are required before losing verified readiness; quiet menus do not trigger checks. A connection that becomes verified again emits a separate playback-recovery event so current, permitted Multiview panes that stopped can retry. This event is separate from Full app metadata-search recovery and does not change the protection scope or consent policy.

@@ -422,7 +422,7 @@ internal fun PlayerScreenRuntime.resendAddonPlayerStateAfterSeek() {
 internal fun PlayerScreenRuntime.flushWatchProgress(
     scrobbleAction: TrackingScrobbleAction = TrackingScrobbleAction.STOP,
 ) {
-    noteRecordingRetentionProgress()
+    noteRecordingRetentionProgress(final = true)
     when (scrobbleAction) {
         TrackingScrobbleAction.PAUSE -> emitTrackingScrobblePause()
         TrackingScrobbleAction.STOP -> emitStopScrobbleForCurrentProgress()
@@ -506,8 +506,13 @@ internal fun PlayerScreenRuntime.persistPlaybackProgressTick() {
 }
 
 /** Kept separate from Live TV's intentionally disabled account/provider watch progress. */
-private fun PlayerScreenRuntime.noteRecordingRetentionProgress() {
+private fun PlayerScreenRuntime.noteRecordingRetentionProgress(final: Boolean = false) {
     if (activeVideoId?.startsWith("recording:") != true) return
+    // Where you'd got to follows the recording to your other devices (account sync).
+    com.nuvio.app.features.livetv.record.RecordingResume.note(
+        activeVideoId.orEmpty().removePrefix("recording:"), playbackSnapshot.positionMs, playbackSnapshot.durationMs,
+        playbackSnapshot.isEnded, final,
+    )
     LiveTvRecorder.noteRetentionPlayback(activeVideoId, activeSourceUrl, playbackSnapshot.positionMs,
         playbackSnapshot.durationMs, playbackSnapshot.isEnded)
 }
@@ -515,8 +520,14 @@ private fun PlayerScreenRuntime.noteRecordingRetentionProgress() {
 internal val AndroidPlaybackEngine.switchTarget: AndroidPlaybackEngine
     get() = if (this == AndroidPlaybackEngine.Libmpv) AndroidPlaybackEngine.ExoPlayer else AndroidPlaybackEngine.Libmpv
 
+// Encrypted HLS stays on ExoPlayer (libmpv's FFmpeg cannot decrypt it), so a switch to libmpv would do nothing.
+private val PlayerScreenRuntime.clearKeyHlsNeedsExoPlayer: Boolean
+    get() = activeStream?.behaviorHints?.clearKeys != null &&
+        (activeStreamType == "hls" || activeSourceUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true))
+
 internal fun PlayerScreenRuntime.switchPlaybackEngine() {
     val target = playerController?.playbackEngine?.switchTarget ?: return
+    if (target == AndroidPlaybackEngine.Libmpv && clearKeyHlsNeedsExoPlayer) return
     flushWatchProgress()
     if (initialSeekApplied) {
         activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
@@ -561,6 +572,7 @@ internal fun PlayerScreenRuntime.maybeFailoverPlaybackEngine(
     } else {
         AndroidPlaybackEngine.Libmpv
     }
+    if (target == AndroidPlaybackEngine.Libmpv && clearKeyHlsNeedsExoPlayer) return false
 
     engineFailoverTriggered = true
     engineFailoverSourceIdentity = sourceIdentity

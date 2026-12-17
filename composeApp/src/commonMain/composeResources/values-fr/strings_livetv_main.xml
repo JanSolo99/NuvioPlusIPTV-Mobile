@@ -1,33 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="addons_tracking_consent_title">Addon de suivi</string>
-    <string name="addons_tracking_consent_body">%1$s est un addon de suivi. Nuvio lui enverra votre activité : ce que vous lancez, mettez en pause et arrêtez avec la position de lecture, ce que vous ajoutez à votre bibliothèque ou en retirez, et ce que vous marquez comme vu ou non vu. Ces données quittent Nuvio et sont traitées par le développeur de l’addon et par le service auquel il se connecte.</string>
-    <string name="addons_tracking_consent_checkbox">J’accepte de partager mon activité de visionnage et ma bibliothèque avec cet addon</string>
-    <string name="downloads_delete_message">Cela libère %1$s sur cet appareil.</string>
-    <string name="downloads_delete_title">Supprimer %1$s ?</string>
-    <string name="downloads_downloading_count">%1$d en téléchargement</string>
-    <string name="downloads_empty_message">Appuyez longuement sur un flux et choisissez Télécharger le fichier pour le regarder hors ligne.</string>
-    <string name="downloads_pause_all">Tout mettre en pause</string>
-    <string name="downloads_resume_all">Tout reprendre</string>
-    <string name="downloads_section_downloaded">Téléchargé</string>
-    <string name="downloads_speed">%1$s/s</string>
-    <string name="downloads_watched_count">%1$d vus</string>
-    <plurals name="downloads_episodes">
-        <item quantity="one">%1$d épisode</item>
-        <item quantity="other">%1$d épisodes</item>
-    </plurals>
-    <plurals name="downloads_titles">
-        <item quantity="one">%1$d titre</item>
-        <item quantity="other">%1$d titres</item>
-    </plurals>
     <string name="settings_simkl_reconnect_required">Votre session Simkl a expiré. Veuillez reconnecter Simkl.</string>
-    <string name="library_filter_genre">Genre</string>
-    <string name="library_filter_watched">Vu</string>
-    <string name="library_filter_year">Année</string>
-    <string name="library_type_all">Tous</string>
-    <string name="library_watched_filter_all">Tous</string>
-    <string name="library_watched_filter_watched">Vu</string>
-    <string name="library_watched_filter_unwatched">Non vus</string>
     <string name="trakt_device_dialog_title">Connecter Trakt</string>
     <string name="trakt_device_instructions">Allez sur trakt.tv/activate et saisissez ce code. Cet écran se met à jour tout seul dès votre approbation.</string>
     <string name="trakt_device_tap_to_copy">Appuyez sur le code pour le copier</string>
@@ -50,7 +23,6 @@
     <string name="settings_trakt_approval_device">Saisissez le code affiché sur trakt.tv/activate. Cet écran se met à jour tout seul dès votre approbation.</string>
     <string name="settings_trakt_approval_loopback">Approuvez l’app sur Trakt dans votre navigateur, puis revenez ici.</string>
     <string name="updates_checksum_mismatch">La mise à jour téléchargée ne correspondait pas à sa somme de contrôle, elle a donc été supprimée. Veuillez réessayer.</string>
-    <string name="subtitle_outline_width">Épaisseur du contour</string>
     <string name="livetv_title">Live TV</string>
     <string name="livetv_guide">Guide TV</string>
     <string name="livetv_header_search">Recherche</string>
@@ -411,6 +383,8 @@
     <string name="livetv_sports_all_events">Tous les événements</string>
     <string name="livetv_sports_search">Recherche</string>
     <string name="livetv_sports_following">Suivis</string>
+    <string name="livetv_sports_follow_league">Suivre %1$s</string>
+    <string name="livetv_sports_following_league">%1$s suivi</string>
     <string name="livetv_sports_live_now">En direct</string>
     <string name="livetv_sports_this_week">Cette semaine</string>
     <string name="livetv_sports_upcoming">À venir</string>
@@ -471,7 +445,6 @@
     <string name="livetv_sports_pick_channel">Choisir la bonne chaîne…</string>
     <string name="livetv_sports_not_this_channel">Pas cette chaîne</string>
     <string name="livetv_sports_showing_it">LE DIFFUSE</string>
-    <string name="livetv_sports_used_backup">Secours utilisé</string>
     <string name="livetv_sports_maybe">PEUT-ÊTRE</string>
     <string name="livetv_sports_your_pick">VOTRE CHOIX</string>
     <string name="livetv_sports_record">Enregistrer</string>

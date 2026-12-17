@@ -76,3 +76,6 @@
 
 # Cast to TV: the Cast framework creates the options provider by its manifest name.
 -keep class com.nuvio.app.features.cast.NuvioCastOptionsProvider { *; }
+# Audio Sync speech recognition uses JNI to read configuration fields by name.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep interface com.k2fsa.sherpa.onnx.** { *; }

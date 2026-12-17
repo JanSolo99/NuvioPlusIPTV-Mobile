@@ -69,6 +69,7 @@ data class EntityBrowseRoute(
 data class SettingsPageRoute(
     val pageName: String,
     override val title: String,
+    val settingTitle: String? = null,
 ) : SettingsDestinationRoute
 
 @Serializable
@@ -88,6 +89,12 @@ data class PartyRoute(
 
 @Serializable
 data class DownloadsRoute(override val title: String = "") : AppRoute {
+    override val preferredTabName: String
+        get() = "Library"
+}
+
+@Serializable
+data class CalendarRoute(override val title: String = "") : AppRoute {
     override val preferredTabName: String
         get() = "Library"
 }

@@ -11,7 +11,7 @@ internal actual object EpisodeReleaseNotificationsStorage {
     private var preferences: SharedPreferences? = null
 
     fun initialize(context: Context) {
-        preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        preferences = com.nuvio.app.features.sharing.SharingPreferences("native:nuvio_episode_release_notifications", context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE))
     }
 
     actual fun loadPayload(): String? =

@@ -21,13 +21,16 @@ internal actual object SportsPlatform {
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
+            // Outside the app's VPN: ESPN turns many VPN addresses away (HTTP 403), and scores aren't private.
+            .socketFactory(OutsideVpn.socketFactory)
             .build()
     }
 
     actual suspend fun get(url: String, headers: Map<String, String>): String = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(url)
             .header("Accept", "application/json")
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36")
+            // No made-up browser name: ESPN's network turns away requests that claim to be Chrome
+            // but don't connect like it (HTTP 403 for every league in some countries).
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
         try {

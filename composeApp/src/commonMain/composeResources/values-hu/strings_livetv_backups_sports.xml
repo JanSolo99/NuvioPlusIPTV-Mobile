@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">A csatorna leállította a videó küldését, ezért visszatért az élő adáshoz.</string>
+    <string name="livetv_auto_backups">Automatikus biztonsági mentések</string>
+    <string name="livetv_auto_backups_description">Olyan szinkronizálás előtt mentve, amely eltávolíthatott valamit · legújabb %1$s</string>
+    <string name="livetv_auto_backups_subtitle">A szinkronizálás mentést készít minden olyan változás előtt, amely csoportokat vagy kedvenceket távolíthat el. A 3 legújabb marad meg. Válassz egyet a visszaállításhoz.</string>
+    <string name="livetv_sports_follow_all_sport">Mind a(z) %1$d %2$s bajnokság követése</string>
+    <string name="livetv_sports_following_all_sport">Mind a(z) %1$d %2$s bajnokságot követed</string>
+    <string name="livetv_sports_following_some_sport">%1$d / %2$d %3$s bajnokságot követsz: a többi követése</string>
+    <string name="livetv_sports_leagues_all_on">Mind bekapcsolása (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">Mind kikapcsolása (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">Csatornát keresünk ehhez a meccshez. Amint találunk egyet, elindul.</string>
+    <string name="livetv_recent_clear">Nemrég nézettek törlése</string>
+    <string name="livetv_recent_cleared">Nemrég nézettek törölve</string>
+    <string name="livetv_recent_remove">Eltávolítás a nemrég nézettek közül</string>
+</resources>

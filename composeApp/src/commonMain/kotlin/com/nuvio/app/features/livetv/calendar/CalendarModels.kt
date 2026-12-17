@@ -19,7 +19,27 @@ enum class CalendarTag(val label: String) {
 }
 
 /** Why an entry is on your Calendar. */
-enum class CalendarReason { LIBRARY, WATCHING, BELL, AIRING_TODAY }
+enum class CalendarReason { LIBRARY, WATCHING, BELL, AIRING_TODAY,
+    /** Nuvio's own Calendar follows it (your Trakt / Simkl / MDBList lists, Continue Watching). */
+    LISTS }
+
+/**
+ * A show (or movie) on the Calendar's Following tab: one whose bell you rang, or one followed for
+ * you (what you're watching, your Library, your lists), and why.
+ */
+data class CalendarFollowing(val follow: CalendarFollow, val reasons: Set<CalendarReason>) {
+    val bell: Boolean get() = CalendarReason.BELL in reasons
+
+    /** Why it's followed, for its tile; null for a bell. */
+    val why: String?
+        get() = when {
+            bell -> null
+            CalendarReason.WATCHING in reasons -> "Watching"
+            CalendarReason.LIBRARY in reasons -> "Library"
+            CalendarReason.LISTS in reasons -> "Your lists"
+            else -> null
+        }
+}
 
 data class CalendarEntry(
     /** Unique per entry. */

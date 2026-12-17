@@ -11,7 +11,7 @@ internal actual object CardDepthStyleStorage {
     private var preferences: SharedPreferences? = null
 
     fun initialize(context: Context) {
-        preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        preferences = com.nuvio.app.features.sharing.SharingPreferences("native:nuvio_card_depth_style", context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE))
     }
 
     actual fun loadPayload(): String? =

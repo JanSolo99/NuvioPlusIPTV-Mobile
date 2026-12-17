@@ -5,6 +5,15 @@ import com.nuvio.app.features.player.addonSubtitleRequests
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.livetv.ondemand.PlaylistDownloadSource
 import com.nuvio.app.features.livetv.ondemand.playlistDownloadSourceAllowed
+import com.nuvio.app.features.livetv.data.LiveTvPreferences
+import com.nuvio.app.features.livetv.ondemand.downloadShownTo
+import com.nuvio.app.features.livetv.parental.ParentalControls
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,8 +42,21 @@ object DownloadsRepository {
         loadFromDisk()
     }
 
+    /** Downloads are shared by every profile, so switching profiles keeps transfers going. */
     fun onProfileChanged() {
-        loadFromDisk()
+        ensureLoaded()
+    }
+
+    /** What the active profile sees: shared downloads minus playlists and groups it hides or has PIN-locked. */
+    val shownState: StateFlow<DownloadsUiState> by lazy {
+        combine(uiState, LiveTvPreferences.rawData, LiveTvPreferences.activeProfile) { state, _, _ -> state.shownToActiveProfile() }
+            .stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, _uiState.value.shownToActiveProfile())
+    }
+
+    private fun DownloadsUiState.shownToActiveProfile(): DownloadsUiState {
+        val user = runCatching { LiveTvPreferences.currentUserState() }.getOrNull() ?: return this
+        val pin = runCatching { ParentalControls.enabled(LiveTvPreferences.currentSettings()) }.getOrDefault(false)
+        return DownloadsUiState(items.filter { downloadShownTo(it, user, pin) })
     }
 
     fun markCompletedSeen() {
@@ -128,6 +150,7 @@ object DownloadsRepository {
         stream: StreamItem,
         folder: DownloadFolder? = null,
         playlistSource: PlaylistDownloadSource? = null,
+        vodCategory: String? = null,
     ): DownloadEnqueueResult {
         ensureLoaded()
 
@@ -138,7 +161,8 @@ object DownloadsRepository {
             ?.takeIf { it.isNotBlank() }
             ?: return DownloadEnqueueResult.MissingUrl
 
-        if (playlistSource == null && !sourceUrl.isSupportedDownloadUrl()) {
+        // A ClearKey file would be stored encrypted, with no keys to play it back.
+        if ((playlistSource == null && !sourceUrl.isSupportedDownloadUrl()) || stream.behaviorHints.clearKeys != null) {
             return DownloadEnqueueResult.UnsupportedFormat
         }
 
@@ -209,6 +233,7 @@ object DownloadsRepository {
             updatedAtEpochMs = now,
             folder = folder,
             playlistSource = playlistSource,
+            vodCategory = vodCategory ?: playlistSource?.categoryUid,
         )
 
         currentItems.add(0, item)
@@ -306,7 +331,7 @@ object DownloadsRepository {
     private fun loadFromDisk() {
         _hasUnseenCompleted.value = false
         hasLoaded = true
-        val payload = DownloadsStorage.loadPayload().orEmpty().trim()
+        val payload = mergeProfileLists(DownloadsStorage.loadPayload().orEmpty().trim())
         if (payload.isEmpty()) {
             _uiState.value = DownloadsUiState()
             notifyLiveStatusPlatform()
@@ -332,6 +357,44 @@ object DownloadsRepository {
         }
         normalized.filter { it.status == DownloadStatus.Downloading && it.id !in activeHandles }
             .forEach(::startDownload)
+    }
+
+    /**
+     * Earlier versions kept a list per profile: moves them into the shared one. The same title saved
+     * by two profiles is kept once (a finished copy over an unfinished or failed one, a copy whose
+     * file is there over a missing one, else the main profile's); the extra copy's file is removed.
+     */
+    private fun mergeProfileLists(shared: String): String {
+        val legacy = runCatching { DownloadsStorage.legacyProfilePayloads() }.getOrDefault(emptyMap())
+        if (legacy.isEmpty()) return shared
+        val items = (if (shared.isEmpty()) emptyList() else DownloadsCodec.decodeItems(shared)).toMutableList()
+        val extra = mutableListOf<DownloadItem>()
+        legacy.entries.sortedBy { it.key.substringAfterLast('_').toIntOrNull() ?: Int.MAX_VALUE }
+            .flatMap { DownloadsCodec.decodeItems(it.value) }
+            .forEach { row ->
+                if (items.any { it.id == row.id }) return@forEach
+                val i = items.indexOfFirst { it.logicalContentKey == row.logicalContentKey }
+                if (i < 0) items += row
+                else if (mergeRank(row) > mergeRank(items[i])) { extra += items[i]; items[i] = row }
+                else extra += row
+            }
+        val merged = DownloadsCodec.encodeItems(items)
+        DownloadsStorage.savePayload(merged)
+        DownloadsStorage.removeLegacyPayloads(legacy.keys)
+        extra.forEach { row ->
+            runCatching {
+                DownloadsPlatformDownloader.removeFile(
+                    if (row.folder != null) row.localFileUri else playableLocalFileUri(row) ?: row.localFileUri)
+                DownloadsPlatformDownloader.removePartialFile(row.fileName)
+            }
+        }
+        return merged
+    }
+
+    private fun mergeRank(row: DownloadItem): Int = when (row.status) {
+        DownloadStatus.Completed -> if (row.hasPlayableLocalFile()) 3 else 2
+        DownloadStatus.Failed -> 0
+        else -> 1
     }
 
     private fun startDownload(item: DownloadItem) {

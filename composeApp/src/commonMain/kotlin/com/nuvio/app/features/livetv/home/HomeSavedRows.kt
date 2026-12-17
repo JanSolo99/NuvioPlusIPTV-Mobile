@@ -107,7 +107,7 @@ internal object HomeSavedRowsData {
 
     /** Downloaded: each finished movie, and a card per show with a finished episode (as on Downloads). */
     val downloads: StateFlow<List<DownloadedEntry>> = wantsDownloads.flatMapLatest { wanted ->
-        if (!wanted) flowOf(emptyList()) else DownloadsRepository.uiState.map { it.items.downloadedEntries() }
+        if (!wanted) flowOf(emptyList()) else DownloadsRepository.shownState.map { it.items.downloadedEntries() }
     }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** The recordings Recordings lists (this phone's, the network folder's, copies saved here), finished ones only. */

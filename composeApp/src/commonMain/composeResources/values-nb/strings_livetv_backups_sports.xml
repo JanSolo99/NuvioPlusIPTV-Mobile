@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">Kanalen sluttet å sende video, så den er tilbake til direkte.</string>
+    <string name="livetv_auto_backups">Automatiske sikkerhetskopier</string>
+    <string name="livetv_auto_backups_description">Lagret før en synkronisering som kunne fjerne noe · nyeste %1$s</string>
+    <string name="livetv_auto_backups_subtitle">Synkroniseringen lagrer en kopi før en endring som kan fjerne grupper eller favoritter. De 3 nyeste beholdes. Velg en for å gjenopprette den.</string>
+    <string name="livetv_sports_follow_all_sport">Følg alle %1$d %2$s-ligaer</string>
+    <string name="livetv_sports_following_all_sport">Følger alle %1$d %2$s-ligaer</string>
+    <string name="livetv_sports_following_some_sport">Følger %1$d av %2$d %3$s-ligaer: følg resten</string>
+    <string name="livetv_sports_leagues_all_on">Slå på alle (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">Slå av alle (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">Leter etter en kanal for denne kampen. Den starter så snart en blir funnet.</string>
+    <string name="livetv_recent_clear">Tøm nylig sett</string>
+    <string name="livetv_recent_cleared">Nylig sett er tømt</string>
+    <string name="livetv_recent_remove">Fjern fra nylig sett</string>
+</resources>

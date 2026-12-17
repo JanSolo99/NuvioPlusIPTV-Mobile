@@ -69,7 +69,7 @@ internal actual object NetworkLibraryPlatform {
         }
         // A Full app VPN lets the network folder's address through (home addresses only), like on the TV.
         val ctx = RecordingPlatform.context() ?: return
-        val host = config?.host?.trim()?.let { h -> if (h.count { it == ':' } == 1) h.substringBefore(':') else h }
+        val host = config?.activeHost?.trim()?.let { h -> if (h.count { it == ':' } == 1) h.substringBefore(':') else h }
         runCatching { com.nuvio.vpn.android.VpnHomeBypass.set(ctx, listOfNotNull(host)) }
     }
 
@@ -78,10 +78,10 @@ internal actual object NetworkLibraryPlatform {
     actual suspend fun test(config: NetworkFolderConfig, onVpnWait: () -> Unit): String? = withContext(Dispatchers.IO) {
         val ctx = RecordingPlatform.context()
         // VPN in Full app mode: let this address past it first (it reconnects), like the TV.
-        letPastVpn(config.host, onVpnWait)
+        letPastVpn(config.activeHost, onVpnWait)
         val result = runCatching { SmbFolder(config).use { it.test() } }
         result.exceptionOrNull()?.let { e ->
-            val tip = ctx?.let { runCatching { com.nuvio.vpn.android.VpnHomeBypass.hint(it, config.host) }.getOrNull() }
+            val tip = ctx?.let { runCatching { com.nuvio.vpn.android.VpnHomeBypass.hint(it, config.activeHost) }.getOrNull() }
             SmbFolder.describe(e, config) + (tip?.let { "\n$it" } ?: "")
         }
     }
@@ -172,7 +172,8 @@ internal class JoinFiles private constructor(val files: List<JoinFile>, val piec
  * Plays a TV's recording from the network folder in Nuvio's player, as an ordinary web link
  * (http://127.0.0.1:…/<id>/index.m3u8): the playlist comes from the folder, and each piece is
  * read from the show's joined file there (or from the folder, for a recording kept as pieces).
- * Only this phone can reach it. A recording the TV is still making plays too: its playlist and
+ * Only this phone can reach it, and every link carries a random key made when the app starts, so
+ * other apps on the phone can't read recordings from it. A recording the TV is still making plays too: its playlist and
  * index are read again every few seconds.
  */
 internal object NetworkRecordingServer {
@@ -181,6 +182,10 @@ internal object NetworkRecordingServer {
 
     @Volatile private var server: ServerSocket? = null
     @Volatile private var config: NetworkFolderConfig? = null
+    /** Random per-run key at the start of every link; requests without it are refused. */
+    private val key: String = java.security.SecureRandom().let { r ->
+        ByteArray(16).also { r.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+    }
 
     private class Cached(val at: Long, val bytes: ByteArray)
     private val texts = ConcurrentHashMap<String, Cached>()
@@ -190,7 +195,7 @@ internal object NetworkRecordingServer {
     fun urlFor(config: NetworkFolderConfig, id: String): String {
         this.config = config
         val port = ensure()
-        return "http://127.0.0.1:$port/" + Uri.encode(id) + "/index.m3u8"
+        return "http://127.0.0.1:$port/$key/" + Uri.encode(id) + "/index.m3u8"
     }
 
     fun forget(id: String) {
@@ -279,10 +284,12 @@ internal object NetworkRecordingServer {
         }
         val parts = requestLine.split(' ')
         val method = parts.getOrNull(0) ?: "GET"
-        val path = URLDecoder.decode(parts.getOrNull(1)?.substringBefore('?') ?: "/", "UTF-8").trimStart('/')
+        val keyed = URLDecoder.decode(parts.getOrNull(1)?.substringBefore('?') ?: "/", "UTF-8").trimStart('/')
+        val out = sock.getOutputStream()
+        if (!keyed.startsWith("$key/")) { answer(out, "403 Forbidden"); return@use }
+        val path = keyed.removePrefix("$key/")
         val id = path.substringBefore('/')
         val name = path.substringAfter('/', "")
-        val out = sock.getOutputStream()
         // Only a recording's own files: one name, nothing outside its folder.
         if (id.isEmpty() || name.isEmpty() || name.contains('/') || name.contains("..") || id.contains("..")) { answer(out, "404 Not Found"); return@use }
         val f = folder() ?: run { answer(out, "503 Service Unavailable"); return@use }

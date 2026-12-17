@@ -81,7 +81,7 @@ object CatchupUrlBuilder {
     }
 
     /** http://host:port/(live/)?user/pass/id(.ext) */
-    private val xtreamLink = Regex("""^(https?://[^/]+)/(?:live/)?([^/]+)/([^/]+)/(\d+)(\.[a-z0-9]+)?(\?.*)?$""", RegexOption.IGNORE_CASE)
+    private val xtreamLink = Regex("""^(https?://[^?#\s]+?)/(?:live/)?([^/]+)/([^/]+)/(\d+)(\.[a-z0-9]+)?(\?.*)?$""", RegexOption.IGNORE_CASE)
 
     private fun xtream(url: String, startMs: Long, duration: Long, preferHls: Boolean, serverTimezone: String?): String? {
         val m = xtreamLink.find(url) ?: return null
@@ -111,7 +111,7 @@ object CatchupUrlBuilder {
     ): List<String> {
         val path = url.substringBefore('?')
         val query = url.substring(path.length)
-        val m = Regex("""^(https?://[^/]+)/timeshift/([^/]+)/([^/]+)/(\d+)/([0-9-]+:[0-9-]+)/(\d+)(\.[a-z0-9]+)?$""", RegexOption.IGNORE_CASE)
+        val m = Regex("""^(https?://[^?#\s]+?)/timeshift/([^/]+)/([^/]+)/(\d+)/([0-9-]+:[0-9-]+)/(\d+)(\.[a-z0-9]+)?$""", RegexOption.IGNORE_CASE)
             .find(path) ?: return listOfNotNull(tsFallback(url))
         val (host, user, pass, minutes, stamp, id) = m.destructured
         val ext = m.groupValues[7]

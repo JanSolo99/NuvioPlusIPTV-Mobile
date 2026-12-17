@@ -50,7 +50,9 @@ internal object SportsChannelChecks {
     private var openingPlayback = 0
     private val queueState = lazy {
         SportsProbeQueue(scope, LiveChannelProbeEvidence.history, LiveTvClock::nowMs, { owner, channel -> authorized(owner, channel) },
-            ::blocked, { preview?.channelKey }, ::check)
+            ::blocked, { preview?.channelKey }, { owner, channel -> check(owner, channel, longer = true) }) { owner, channel ->
+            check(owner, channel)
+        }
     }
     private val queue by queueState
     val results get() = queue.results
@@ -94,6 +96,8 @@ internal object SportsChannelChecks {
         queue.close(eventId)
     }
 
+    /** True while this game's page has its checks open. */
+    fun owns(eventId: String): Boolean = page?.eventId == eventId
     fun prioritize(eventId: String, visibleKeys: List<String>) = queue.prioritize(eventId, visibleKeys)
     suspend fun stopAndJoin(eventId: String) {
         if (page?.eventId == eventId) queue.stopAndJoin(eventId)
@@ -216,17 +220,17 @@ internal object SportsChannelChecks {
         }
     }
 
-    private suspend fun check(owner: SportsProbePage, channel: LiveChannel): SportsProbeResult {
+    private suspend fun check(owner: SportsProbePage, channel: LiveChannel, longer: Boolean = false): SportsProbeResult {
         val legacyAddon = channel.sourceId == SportsAddonSource.SOURCE_ID || com.nuvio.app.features.livetv.data.AddonChannels.isRef(channel.url)
         // Existing addon JSON resolution uses a blocking upstream helper. Do not make normal
         // playback wait for that legacy request: acquire strict ownership before media only.
-        if (legacyAddon) return checkOwned(owner, channel, leased = false)
+        if (legacyAddon) return checkOwned(owner, channel, leased = false, longer = longer)
         return LiveChannelProbeLease.check(LiveChannelProbeOwner.Sports(owner.eventId, owner.profileId),
-            { authorized(owner, channel, strict = true) && !blocked() }) { checkOwned(owner, channel, leased = true) }
+            { authorized(owner, channel, strict = true) && !blocked() }) { checkOwned(owner, channel, leased = true, longer = longer) }
             ?: SportsProbeResult(SportsProbeStatus.DEFERRED)
     }
 
-    private suspend fun checkOwned(owner: SportsProbePage, channel: LiveChannel, leased: Boolean): SportsProbeResult {
+    private suspend fun checkOwned(owner: SportsProbePage, channel: LiveChannel, leased: Boolean, longer: Boolean = false): SportsProbeResult {
         if (!authorized(owner, channel, strict = true) || blocked()) return SportsProbeResult(SportsProbeStatus.DEFERRED)
         if (channel.drm != null) return SportsProbeResult(SportsProbeStatus.PROTECTED)
         val started = TimeSource.Monotonic.markNow()
@@ -234,7 +238,11 @@ internal object SportsChannelChecks {
         // time; normal playback waits for it, so the check does too.
         val addon = channel.sourceId == com.nuvio.app.features.livetv.sports.SportsAddonSource.SOURCE_ID ||
             com.nuvio.app.features.livetv.data.AddonChannels.isRef(channel.url)
-        val budget = if (addon) SPORTS_ADDON_PROBE_TIMEOUT_MS else SPORTS_PROBE_TIMEOUT_MS
+        val budget = when {
+            addon -> SPORTS_ADDON_PROBE_TIMEOUT_MS
+            longer -> SPORTS_PROBE_TIMEOUT_RECHECK_MS
+            else -> SPORTS_PROBE_TIMEOUT_MS
+        }
         val request = withTimeoutOrNull(budget) { LiveTvPlayback.requestFor(channel, probeMimeType = false) }
             ?: return SportsProbeResult(SportsProbeStatus.DEFERRED)
         currentCoroutineContext().ensureActive()

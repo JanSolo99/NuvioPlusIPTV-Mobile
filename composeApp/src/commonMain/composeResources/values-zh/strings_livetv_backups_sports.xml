@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">频道已停止发送视频，因此已返回直播。</string>
+    <string name="livetv_auto_backups">自动备份</string>
+    <string name="livetv_auto_backups_description">在同步可能删除内容前保存 · 最新 %1$s</string>
+    <string name="livetv_auto_backups_subtitle">设置同步会在可能删除分组或收藏的更改前保存一份备份，保留最新 3 份。选择一份即可恢复。</string>
+    <string name="livetv_sports_follow_all_sport">关注全部 %1$d 个%2$s联赛</string>
+    <string name="livetv_sports_following_all_sport">已关注全部 %1$d 个%2$s联赛</string>
+    <string name="livetv_sports_following_some_sport">已关注 %1$d/%2$d 个%3$s联赛：关注其余</string>
+    <string name="livetv_sports_leagues_all_on">全部开启（%1$d）</string>
+    <string name="livetv_sports_leagues_all_off">全部关闭（%1$d）</string>
+    <string name="livetv_sports_autoplay_finding">正在为这场比赛查找频道，找到后会立即播放。</string>
+    <string name="livetv_recent_clear">清除最近观看</string>
+    <string name="livetv_recent_cleared">已清除最近观看</string>
+    <string name="livetv_recent_remove">从最近观看中移除</string>
+</resources>

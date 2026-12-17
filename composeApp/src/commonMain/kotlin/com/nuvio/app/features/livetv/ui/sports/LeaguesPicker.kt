@@ -42,6 +42,10 @@ import com.nuvio.app.features.livetv.sports.SportsFollows
 import com.nuvio.app.features.livetv.sports.SportsRepository
 import com.nuvio.app.features.livetv.sports.SportsSettings
 import com.nuvio.app.features.livetv.sports.Sport
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.livetv_sports_leagues_all_off
+import nuvio.composeapp.generated.resources.livetv_sports_leagues_all_on
+import org.jetbrains.compose.resources.stringResource
 
 /** The row at the top of All Events: how many leagues are showing, and the way into Edit League List. */
 @Composable
@@ -116,6 +120,15 @@ internal fun LeaguesSheet(onDismiss: () -> Unit) {
         ) {
             if (query.isNotEmpty()) {
                 if (found.isEmpty()) item(key = "none") { Text("No leagues match", style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textMuted) }
+                // Everything it found at once (type a sport, say "hockey", for the whole sport): turns
+                // them all on when any can be, otherwise all off. Leagues you follow stay on.
+                val switchable = found.filter { it.id !in mine }
+                if (switchable.size > 1) item(key = "bulk") {
+                    val turnOn = switchable.any { !SportsCatalog.shown(it, settings) }
+                    LeaguesBulkRow(
+                        stringResource(if (turnOn) Res.string.livetv_sports_leagues_all_on else Res.string.livetv_sports_leagues_all_off, switchable.size),
+                    ) { SportsRepository.setLeaguesShown(switchable, turnOn) }
+                }
                 items(found, key = { "f/" + it.id }) { l -> LeagueChoiceRow(l, settings, mine) }
             } else {
                 item(key = "h-on") { LeaguesHeading("On all events") }
@@ -126,6 +139,22 @@ internal fun LeaguesSheet(onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LeaguesBulkRow(label: String, onClick: () -> Unit) {
+    val tokens = MaterialTheme.nuvio
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(tokens.shapes.card)
+            .background(tokens.colors.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = NuvioTokens.Space.s12, vertical = NuvioTokens.Space.s12),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = tokens.colors.accent, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
     }
 }
 

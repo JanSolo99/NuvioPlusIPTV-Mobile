@@ -2,6 +2,7 @@ package com.nuvio.app.features.profiles
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -48,6 +51,7 @@ import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioSurfaceCard
 import com.nuvio.app.core.ui.themePalette
+import com.nuvio.app.features.livetv.data.LiveTvPreferences
 import com.nuvio.app.features.membership.CosmeticEntitlement
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.membership.ProfileBackgroundRepository
@@ -82,6 +86,22 @@ fun ProfileEditScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showPinSetup by remember { mutableStateOf(false) }
     var showPinClear by remember { mutableStateOf(false) }
+    // "Copy Settings": where a new profile's settings come from, and copying to this profile.
+    var createSourceProfileId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var createCopyCredentials by rememberSaveable { mutableStateOf(false) }
+    var createKeepMatched by rememberSaveable { mutableStateOf(false) }
+    var showCreateFeedback by remember { mutableStateOf(false) }
+    var createFeedbackSourceName by remember { mutableStateOf("") }
+    var createFeedbackFailed by remember { mutableStateOf(false) }
+    var editSourceProfileId by rememberSaveable(currentProfile?.profileIndex) { mutableStateOf<Int?>(null) }
+    var editCopyCredentials by rememberSaveable(currentProfile?.profileIndex) { mutableStateOf(false) }
+    var editCopyLiveTv by rememberSaveable(currentProfile?.profileIndex) { mutableStateOf(true) }
+    var editKeepMatched by rememberSaveable(currentProfile?.profileIndex) { mutableStateOf(false) }
+    var isCopying by remember { mutableStateOf(false) }
+    var copyFailed by remember { mutableStateOf(false) }
+    var copySuccessNames by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var stoppedMatchingName by remember { mutableStateOf<String?>(null) }
+    val matchGroups by LiveTvPreferences.profileMatchGroups.collectAsStateWithLifecycle(initialValue = emptyList())
     val memberAccess by remember {
         MemberAccessRepository.ensureStarted()
         MemberAccessRepository.access
@@ -137,6 +157,60 @@ fun ProfileEditScreen(
                 accentColor = previewAccent,
                 hasAvatarChoices = avatars.isNotEmpty(),
             )
+        }
+
+        if (isNew && profileState.profiles.isNotEmpty()) {
+            item {
+                NuvioSurfaceCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text(
+                            text = stringResource(Res.string.profile_copy_settings_setup_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(Res.string.profile_copy_settings_setup_subtitle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SourceProfileRow(
+                            text = stringResource(Res.string.profile_copy_settings_start_fresh),
+                            selected = createSourceProfileId == null,
+                            onClick = {
+                                createSourceProfileId = null
+                                createCopyCredentials = false
+                                createKeepMatched = false
+                            },
+                        )
+                        profileState.profiles.forEach { sourceProfile ->
+                            SourceProfileRow(
+                                text = sourceProfile.copySourceLabel(),
+                                selected = createSourceProfileId == sourceProfile.profileIndex,
+                                onClick = { createSourceProfileId = sourceProfile.profileIndex },
+                            )
+                        }
+                        if (createSourceProfileId != null) {
+                            ProfileOptionRow(
+                                title = stringResource(Res.string.profile_copy_settings_credentials),
+                                description = stringResource(Res.string.profile_copy_settings_credentials_description),
+                                checked = createCopyCredentials,
+                                onCheckedChange = { createCopyCredentials = it },
+                            )
+                            ProfileOptionRow(
+                                title = stringResource(Res.string.profile_keep_matched),
+                                description = stringResource(Res.string.profile_keep_matched_details),
+                                checked = createKeepMatched,
+                                onCheckedChange = { createKeepMatched = it },
+                            )
+                        }
+                        Text(
+                            text = stringResource(Res.string.profile_copy_settings_details),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
 
         item {
@@ -268,6 +342,145 @@ fun ProfileEditScreen(
             }
         }
 
+        if (!isNew && currentProfile != null) {
+            val targetProfile = currentProfile
+            val matchedWith = matchGroups.firstOrNull { targetProfile.profileIndex in it }
+                ?.let { group ->
+                    profileState.profiles.filter { it.profileIndex in group && it.profileIndex != targetProfile.profileIndex }
+                }
+                .orEmpty()
+            val sourceProfiles = profileState.profiles.filter { it.profileIndex != targetProfile.profileIndex }
+            if (matchedWith.isNotEmpty() || sourceProfiles.isNotEmpty()) {
+                item {
+                    val defaultSourceId = sourceProfiles.firstOrNull { it.profileIndex == 1 }?.profileIndex
+                        ?: sourceProfiles.firstOrNull()?.profileIndex
+                    val selectedSourceId = editSourceProfileId ?: defaultSourceId
+                    NuvioSurfaceCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Text(
+                                text = stringResource(Res.string.profile_copy_settings_label),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (matchedWith.isNotEmpty()) {
+                                Text(
+                                    text = stringResource(
+                                        Res.string.profile_matched_with,
+                                        matchedWith.joinToString(", ") { it.name },
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Button(
+                                    onClick = {
+                                        LiveTvPreferences.stopMatching(targetProfile.profileIndex, keepCopy = true)
+                                        stoppedMatchingName = targetProfile.name
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = stringResource(Res.string.profile_stop_matching),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                            if (sourceProfiles.isNotEmpty()) {
+                                Text(
+                                    text = stringResource(Res.string.profile_copy_settings_subtitle),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(Res.string.profile_copy_settings_from),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                sourceProfiles.forEach { sourceProfile ->
+                                    SourceProfileRow(
+                                        text = sourceProfile.copySourceLabel(),
+                                        selected = selectedSourceId == sourceProfile.profileIndex,
+                                        enabled = !isCopying,
+                                        onClick = { editSourceProfileId = sourceProfile.profileIndex },
+                                    )
+                                }
+                                ProfileOptionRow(
+                                    title = stringResource(Res.string.profile_copy_settings_credentials),
+                                    description = stringResource(Res.string.profile_copy_settings_credentials_description),
+                                    checked = editCopyCredentials,
+                                    onCheckedChange = { editCopyCredentials = it },
+                                )
+                                ProfileOptionRow(
+                                    title = stringResource(Res.string.profile_copy_settings_live_tv),
+                                    description = stringResource(Res.string.profile_copy_settings_live_tv_details),
+                                    // Matched profiles always share Live TV.
+                                    checked = editCopyLiveTv || editKeepMatched,
+                                    enabled = !editKeepMatched,
+                                    onCheckedChange = { editCopyLiveTv = it },
+                                )
+                                ProfileOptionRow(
+                                    title = stringResource(Res.string.profile_keep_matched),
+                                    description = stringResource(Res.string.profile_keep_matched_details),
+                                    checked = editKeepMatched,
+                                    onCheckedChange = { editKeepMatched = it },
+                                )
+                                Text(
+                                    text = stringResource(Res.string.profile_copy_settings_details),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (copyFailed) {
+                                    Text(
+                                        text = stringResource(Res.string.profile_copy_settings_error),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                                NuvioPrimaryButton(
+                                    text = if (isCopying) {
+                                        stringResource(Res.string.profile_copy_settings_copying)
+                                    } else {
+                                        stringResource(Res.string.profile_copy_settings_action)
+                                    },
+                                    enabled = selectedSourceId != null && !isCopying,
+                                    onClick = {
+                                        val sourceId = selectedSourceId ?: return@NuvioPrimaryButton
+                                        val sourceName = sourceProfiles
+                                            .firstOrNull { it.profileIndex == sourceId }?.name.orEmpty()
+                                        isCopying = true
+                                        copyFailed = false
+                                        scope.launch {
+                                            val result = copyProfileSettings(
+                                                sourceProfileId = sourceId,
+                                                targetProfileId = targetProfile.profileIndex,
+                                                copyProviderCredentials = editCopyCredentials,
+                                                copyLiveTv = editCopyLiveTv || editKeepMatched,
+                                                keepMatched = editKeepMatched,
+                                            )
+                                            isCopying = false
+                                            if (result.isSuccess) {
+                                                copySuccessNames = sourceName to targetProfile.name
+                                            } else {
+                                                copyFailed = true
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Spacer(modifier = Modifier.height(8.dp))
             NuvioPrimaryButton(
@@ -284,13 +497,32 @@ fun ProfileEditScreen(
                     scope.launch {
                         val avatarColorHex = visibleAvatarItem?.bgColor ?: fallbackColorHex
                         if (isNew) {
-                            ProfileRepository.createProfile(
+                            val newProfileIndex = ProfileRepository.createProfile(
                                 name = name,
                                 avatarColorHex = avatarColorHex,
                                 avatarId = if (customAvatarUrl == null) selectedAvatarId else null,
                                 avatarUrl = customAvatarUrl,
                                 usesPrimaryAddons = usesPrimaryAddons,
                             )
+                            val sourceId = createSourceProfileId
+                            if (newProfileIndex != null && sourceId != null) {
+                                val sourceName = profileState.profiles
+                                    .firstOrNull { it.profileIndex == sourceId }?.name.orEmpty()
+                                val result = copyProfileSettings(
+                                    sourceProfileId = sourceId,
+                                    targetProfileId = newProfileIndex,
+                                    copyProviderCredentials = createCopyCredentials,
+                                    copyLiveTv = true,
+                                    keepMatched = createKeepMatched,
+                                )
+                                isSaving = false
+                                createFeedbackSourceName = sourceName
+                                createFeedbackFailed = result.isFailure
+                                showCreateFeedback = true
+                            } else {
+                                isSaving = false
+                                onSaved()
+                            }
                         } else {
                             ProfileRepository.updateProfile(
                                 profileIndex = currentProfile!!.profileIndex,
@@ -302,9 +534,9 @@ fun ProfileEditScreen(
                                 profileBackgroundUrl = selectedBackgroundUrl,
                                 usesPrimaryAddons = usesPrimaryAddons,
                             )
+                            isSaving = false
+                            onSaved()
                         }
-                        isSaving = false
-                        onSaved()
                     }
                 },
             )
@@ -352,6 +584,38 @@ fun ProfileEditScreen(
             }
         },
         onDismiss = { showDeleteConfirm = false },
+    )
+
+    NuvioStatusModal(
+        title = stringResource(Res.string.profile_copy_settings_label),
+        message = if (createFeedbackFailed) {
+            stringResource(Res.string.profile_copy_settings_created_error)
+        } else {
+            stringResource(Res.string.profile_copy_settings_created_success, createFeedbackSourceName)
+        },
+        isVisible = showCreateFeedback,
+        onConfirm = {
+            showCreateFeedback = false
+            onSaved()
+        },
+    )
+
+    NuvioStatusModal(
+        title = stringResource(Res.string.profile_copy_settings_label),
+        message = copySuccessNames?.let { (sourceName, targetName) ->
+            stringResource(Res.string.profile_copy_settings_success, sourceName, targetName)
+        }.orEmpty(),
+        isVisible = copySuccessNames != null,
+        onConfirm = { copySuccessNames = null },
+    )
+
+    NuvioStatusModal(
+        title = stringResource(Res.string.profile_stop_matching),
+        message = stoppedMatchingName?.let { name ->
+            stringResource(Res.string.profile_stopped_matching, name)
+        }.orEmpty(),
+        isVisible = stoppedMatchingName != null,
+        onConfirm = { stoppedMatchingName = null },
     )
 
     if (showPinSetup && currentProfile != null) {
@@ -516,10 +780,55 @@ private fun ProfileIdentityCard(
 
 
 @Composable
+private fun SourceProfileRow(
+    text: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                }
+            )
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun NuvioProfile.copySourceLabel(): String =
+    if (profileIndex == 1) {
+        stringResource(Res.string.profile_copy_settings_primary_source, name)
+    } else {
+        name
+    }
+
+@Composable
 private fun ProfileOptionRow(
     title: String,
     description: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -547,6 +856,7 @@ private fun ProfileOptionRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                 checkedTrackColor = MaterialTheme.colorScheme.primary,

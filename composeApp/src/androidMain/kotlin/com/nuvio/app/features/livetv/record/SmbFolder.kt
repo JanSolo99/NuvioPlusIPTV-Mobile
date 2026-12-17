@@ -40,7 +40,7 @@ class SmbFolder(val config: NetworkFolderConfig) : Closeable {
     private fun share(): DiskShare = synchronized(lock) {
         disk?.takeIf { it.isConnected }?.let { return it }
         dropLocked()
-        val (host, port) = hostAndPort(config.host)
+        val (host, port) = hostAndPort(config.activeHost)
         val c = if (port != null) client.connect(host, port) else client.connect(host)
         connection = c
         val auth = if (config.username.isBlank()) AuthenticationContext.guest()
@@ -48,7 +48,7 @@ class SmbFolder(val config: NetworkFolderConfig) : Closeable {
         val s = c.authenticate(auth)
         session = s
         val d = s.connectShare(config.share) as? DiskShare
-            ?: throw NetworkFolderException("\"${config.share}\" on ${config.host} isn't a shared folder")
+            ?: throw NetworkFolderException("\"${config.share}\" on ${config.activeHost} isn't a shared folder")
         disk = d
         d
     }
@@ -413,7 +413,7 @@ class SmbFolder(val config: NetworkFolderConfig) : Closeable {
 
         /** A problem with the network folder, in plain words for the screen. */
         fun describe(e: Throwable, config: NetworkFolderConfig): String {
-            val host = config.host
+            val host = config.activeHost
             var t: Throwable? = e
             while (t != null) {
                 when (t) {

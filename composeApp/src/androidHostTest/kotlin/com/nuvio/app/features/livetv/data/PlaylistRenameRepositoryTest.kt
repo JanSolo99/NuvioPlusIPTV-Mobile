@@ -39,7 +39,7 @@ class PlaylistRenameRepositoryTest {
     private var baselineJobs = emptySet<Job>()
 
     @Before fun setup() {
-        mockkObject(LiveTvPreferences, LiveTvFiles, StalkerGateway)
+        mockkObject(LiveTvPreferences, LiveTvFiles, StalkerGateway, EpgStore)
         every { LiveTvPreferences.currentPlaylists() } answers { saved }
         every { LiveTvPreferences.currentEpgSources() } returns listOf(EpgSource("guide", "Guide", "https://guide.example.invalid/guide.xml"))
         every { LiveTvPreferences.currentSettings() } returns LiveTvSettings(playlistRefreshHours = 1, epgRefreshHours = 1)
@@ -54,8 +54,9 @@ class PlaylistRenameRepositoryTest {
             requests += firstArg<String>() to secondArg<String>()
             false
         }
+        every { EpgStore.fingerprint() } returns null
         mockkObject(LiveTvRepository, recordPrivateCalls = true)
-        coEvery { LiveTvRepository["rebuildLocked"]() } coAnswers {
+        coEvery { LiveTvRepository["rebuildLocked"](any<Boolean>()) } coAnswers {
             rebuildStarted.complete(Unit); releaseRebuild.await()
         }
         coEvery { LiveTvRepository["buildChannels"](any<String>()) } returns Unit
@@ -71,7 +72,7 @@ class PlaylistRenameRepositoryTest {
                 owned.forEach { it.cancel() }
                 withTimeout(3_000) { owned.joinAll() }
             }
-        } finally { unmockkObject(LiveTvRepository, StalkerGateway, LiveTvFiles, LiveTvPreferences) }
+        } finally { unmockkObject(LiveTvRepository, StalkerGateway, LiveTvFiles, LiveTvPreferences, EpgStore) }
     }
 
     private fun updateAndRetireWork(source: PlaylistSource) = runBlocking {

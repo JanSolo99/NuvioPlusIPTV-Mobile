@@ -2,11 +2,12 @@ package com.nuvio.app.features.downloads
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.nuvio.app.core.storage.ProfileScopedKey
 
+/** Downloads belong to the device, not a profile (like recordings): one list for every profile. */
 internal actual object DownloadsStorage {
     private const val preferencesName = "nuvio_downloads"
     private const val payloadKey = "downloads_payload"
+    private const val sharedKey = "downloads_payload_shared"
 
     private var preferences: SharedPreferences? = null
 
@@ -15,12 +16,24 @@ internal actual object DownloadsStorage {
     }
 
     actual fun loadPayload(): String? =
-        preferences?.getString(ProfileScopedKey.of(payloadKey), null)
+        preferences?.getString(sharedKey, null)
 
     actual fun savePayload(payload: String) {
         preferences
             ?.edit()
-            ?.putString(ProfileScopedKey.of(payloadKey), payload)
+            ?.putString(sharedKey, payload)
             ?.apply()
+    }
+
+    actual fun legacyProfilePayloads(): Map<String, String> =
+        preferences?.all.orEmpty().mapNotNull { (key, value) ->
+            if (key.removePrefix("${payloadKey}_").toIntOrNull() == null || !key.startsWith("${payloadKey}_")) null
+            else (value as? String)?.let { key to it }
+        }.toMap()
+
+    actual fun removeLegacyPayloads(keys: Collection<String>) {
+        val editor = preferences?.edit() ?: return
+        keys.forEach(editor::remove)
+        editor.apply()
     }
 }

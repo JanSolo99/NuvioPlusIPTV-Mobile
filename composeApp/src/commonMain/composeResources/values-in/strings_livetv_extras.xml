@@ -9,4 +9,5 @@
     <string name="livetv_show_on_profiles_description">Profil yang dimatikan di sini tidak mendapat saluran, On Demand, atau Sports dari %1$s. Playlist-nya tetap untuk semua orang</string>
     <string name="livetv_vod_hide_non_english">Sembunyikan judul non-Inggris</string>
     <string name="livetv_vod_hide_non_english_description">Menyembunyikan film dan serial yang dibuat dalam bahasa lain (dicek dengan TMDB serta grup dan label bahasa dari penyedia Anda). Judul yang disembunyikan tidak pernah dimuat atau dicari.</string>
+    <string name="livetv_sort_a_z">Urutkan menurut nama (A–Z)</string>
 </resources>

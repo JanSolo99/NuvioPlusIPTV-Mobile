@@ -6,12 +6,15 @@ import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.network.ServerConfigurationRepository
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.features.addons.httpRequestRaw
+import com.nuvio.app.core.build.AppVersionConfig
+import com.nuvio.app.features.livetv.data.LiveTvAutoBackups
 import com.nuvio.app.features.livetv.data.LiveTvDirs
 import com.nuvio.app.features.livetv.data.LiveTvFiles
 import com.nuvio.app.features.livetv.data.LiveTvPreferences
 import com.nuvio.app.features.livetv.data.exportForSync
 import com.nuvio.app.features.livetv.data.optInt
 import com.nuvio.app.features.livetv.data.optJSONObject
+import com.nuvio.app.features.livetv.data.optString
 import com.nuvio.app.features.livetv.data.parseObject
 import com.nuvio.app.features.livetv.data.syncHasSources
 import com.nuvio.app.features.livetv.model.LiveTvClock
@@ -30,6 +33,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -229,7 +233,7 @@ internal object LiveTvCloudSync {
                 _state.value = _state.value.copy(busy = true, message = null)
                 val message = runCatching {
                     val reply = call(uid, "GET", "/v1/setup/previous")
-                    val data = reply.json?.optJSONObject("data")
+                    val data = reply.json?.optJSONObject("data")?.let(CloudSpotTags::toLocal)
                     when {
                         reply.code == 404 -> "There is no earlier copy yet."
                         reply.code != 200 || data == null -> failText(reply.code)
@@ -242,6 +246,7 @@ internal object LiveTvCloudSync {
                             }
                             when (val outcome = putSetup(uid, revision, restored)) {
                                 is Put.Saved -> {
+                                    safetyBackup("restoring the earlier copy")
                                     applyShared(uid, data)
                                     saved(uid, restored, emptySet())
                                     "Restored the earlier copy."
@@ -292,6 +297,7 @@ internal object LiveTvCloudSync {
                     val remote = fetch(uid) as? Remote.Found ?: return@runCatching "Couldn't reach your saved setup. Try again."
                     val removedHere = prefs.removedSourceIds()
                     if (choice == CloudChoice.UseSaved) {
+                        safetyBackup("using the saved setup")
                         applyShared(uid, remote.data)
                         saved(uid, remote.data, emptySet())
                         setEnabled(uid, true)
@@ -300,7 +306,10 @@ internal object LiveTvCloudSync {
                         val local = localView()
                         val remoteView = initialUpload(SyncParts.strip(remote.data))
                         val merged = mergeSetups(null, local, remoteView, removedHere)
-                        if (merged.toString() != local.toString()) applyShared(uid, merged)
+                        if (merged.toString() != local.toString()) {
+                            safetyBackup("combining with the saved setup")
+                            applyShared(uid, merged)
+                        }
                         if (merged.toString() == remoteView.toString()) {
                             saved(uid, remote.data, emptySet())
                             setEnabled(uid, true)
@@ -447,6 +456,11 @@ internal object LiveTvCloudSync {
                     if (changedHere) {
                         val keys = (merged.keys + local.keys).filter { merged[it] != local[it] }
                         com.nuvio.app.features.livetv.model.LiveTvLoadReport.add("Sync: applied changes from your other devices (${keys.take(6).joinToString()}${if (keys.size > 6) "…" else ""})")
+                        when {
+                            losesItems(local, merged) -> safetyBackup("a sync that takes out groups or favorites")
+                            store.getString(KEY_BACKUP_VERSION) != AppVersionConfig.VERSION_NAME ->
+                                safetyBackup("the first sync after an update")
+                        }
                         applyShared(uid, merged, localFull)
                     }
                     val news = if (changedHere) UPDATED_TEXT else null
@@ -523,6 +537,33 @@ internal object LiveTvCloudSync {
     /** Writes a saved setup into this device, leaving the parts switched off as they are here. */
     private suspend fun applyShared(uid: String, data: JsonObject) = applyShared(uid, data, prefs.exportForSync())
 
+    /**
+     * Saves an automatic backup of this phone's Live TV setup before sync changes it in a way that
+     * could lose something (restored from Profiles & Sync › Backups; only the newest few are kept).
+     */
+    private suspend fun safetyBackup(reason: String) {
+        val ok = withContext(Dispatchers.Default) { LiveTvAutoBackups.save(reason) }
+        if (ok) store.putString(KEY_BACKUP_VERSION, AppVersionConfig.VERSION_NAME)
+    }
+
+    /**
+     * True when [after] has fewer of your own groups, channels in them or favorites than [before]
+     * in any profile (a list missing counts as empty).
+     */
+    private fun losesItems(before: JsonObject, after: JsonObject): Boolean {
+        fun count(data: JsonObject, key: String): Int = runCatching {
+            val raw = data.optJSONObject(key)?.optString("v").orEmpty()
+            if (raw.isBlank()) return@runCatching 0
+            val arr = kotlinx.serialization.json.Json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonArray
+                ?: return@runCatching 0
+            if (key.replace(PROFILE_TAIL, "") == "favorites") arr.size
+            else arr.sumOf { 1 + (((it as? JsonObject)?.get("keys") as? kotlinx.serialization.json.JsonArray)?.size ?: 0) }
+        }.getOrDefault(0)
+        return before.keys
+            .filter { it.replace(PROFILE_TAIL, "") in setOf("favorites", "custom_groups") }
+            .any { count(after, it) < count(before, it) }
+    }
+
     private suspend fun applyShared(uid: String, data: JsonObject, current: JsonObject) {
         val incoming = if (prefs.syncHasSources(data)) data else CloudPreferencePatch.overlay(current, data)
         apply(uid, SyncParts.keep(SyncParts.strip(incoming), current))
@@ -590,7 +631,8 @@ internal object LiveTvCloudSync {
 
     private suspend fun fetch(uid: String): Remote {
         val reply = call(uid, "GET", "/v1/setup")
-        val data = reply.json?.optJSONObject("data")
+        // Read with this device's spot tags (the cloud copy keeps plain ones, see CloudSpotTags).
+        val data = reply.json?.optJSONObject("data")?.let(CloudSpotTags::toLocal)
         return when {
             reply.code == 200 && data != null -> Remote.Found(reply.json?.optInt("revision") ?: 0, data)
             reply.code == 404 -> Remote.None
@@ -603,7 +645,8 @@ internal object LiveTvCloudSync {
             put("baseRevision", baseRevision)
             put("device", LiveTvFiles.deviceName)
             put("deviceId", drive.deviceId)
-            put("data", data)
+            // Plain channel tags in your own groups and copies, so released apps still find them.
+            put("data", CloudSpotTags.toCloud(data))
         }
         val reply = call(uid, "PUT", "/v1/setup", body)
         return when (reply.code) {
@@ -681,4 +724,7 @@ internal object LiveTvCloudSync {
     private const val KEY_BASE_USER = "cloud_base_user"
     private const val KEY_LAST_SYNC = "cloud_last_sync"
     private const val KEY_LOCAL_HASH = "cloud_local_hash"
+    /** The app version the last automatic backup was made on (one is made after each update). */
+    private const val KEY_BACKUP_VERSION = "cloud_safety_backup_version"
+    private val PROFILE_TAIL = Regex("""(_p\d+|_all)$""")
 }

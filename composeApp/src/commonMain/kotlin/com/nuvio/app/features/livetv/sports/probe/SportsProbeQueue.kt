@@ -25,6 +25,8 @@ internal class SportsProbeQueue(
     private val allowed: (SportsProbePage, LiveChannel) -> Boolean,
     private val blocked: () -> Boolean,
     private val previewKey: () -> String?,
+    /** A manual Recheck of a source whose last check timed out: given longer than a normal check. */
+    private val recheckTimedOut: (suspend (SportsProbePage, LiveChannel) -> SportsProbeResult)? = null,
     private val check: suspend (SportsProbePage, LiveChannel) -> SportsProbeResult,
 ) {
     private data class Candidate(val channel: LiveChannel, val key: String)
@@ -41,6 +43,8 @@ internal class SportsProbeQueue(
     private var generation = 0
     private val local = mutableMapOf<String, SportsProbeResult>()
     private val rechecks = mutableSetOf<String>()
+    /** Rechecks whose previous result was a time-out (the longer check). */
+    private val longerRechecks = mutableSetOf<String>()
     private var active: Deferred<SportsProbeResult>? = null
     private var activeCandidate: Candidate? = null
 
@@ -54,11 +58,15 @@ internal class SportsProbeQueue(
                         .firstNotNullOfOrNull { key -> candidates[key]?.takeIf { status.value[key]?.status == SportsProbeStatus.QUEUED } }
                         ?: break
                     val revision = generation
+                    val longer = candidate.key in rechecks && candidate.key in longerRechecks
                     activeCandidate = candidate
                     showResults()
                     val result = try {
                         supervisorScope {
-                            val child = async(start = CoroutineStart.LAZY) { check(current, candidate.channel) }
+                            val child = async(start = CoroutineStart.LAZY) {
+                                val slow = recheckTimedOut
+                                if (longer && slow != null) slow(current, candidate.channel) else check(current, candidate.channel)
+                            }
                             active = child
                             try {
                                 child.await()
@@ -80,6 +88,7 @@ internal class SportsProbeQueue(
                         allowed(current, candidate.channel)) {
                         // A transport hold is local to this page and may be retried after a route change.
                         rechecks.remove(candidate.key)
+                        longerRechecks.remove(candidate.key)
                         local[candidate.key] = history.remember(candidate.key, result, now())
                     }
                 }
@@ -97,8 +106,12 @@ internal class SportsProbeQueue(
         if (page != current || stopped || rechecks.isNotEmpty()) return false
         val preview = previewKey()
         for ((key, candidate) in candidates) {
-            if (key != preview && canRetry(status.value[key]) && allowed(current, candidate.channel)) {
+            val previous = status.value[key]
+            if (key != preview && canRetry(previous) && allowed(current, candidate.channel)) {
                 rechecks.add(candidate.key)
+                if (previous?.status == SportsProbeStatus.UNVERIFIED && previous.detail == SPORTS_PROBE_TIMED_OUT) {
+                    longerRechecks.add(candidate.key)
+                }
             }
         }
         if (rechecks.isEmpty()) return false
@@ -119,6 +132,7 @@ internal class SportsProbeQueue(
         val keys = candidates.values.mapTo(HashSet()) { it.key }
         local.keys.retainAll(keys)
         rechecks.retainAll(keys)
+        longerRechecks.retainAll(keys)
     }
 
     fun close(eventId: String) {
@@ -149,6 +163,7 @@ internal class SportsProbeQueue(
     fun transportChanged() {
         local.clear()
         rechecks.clear()
+        longerRechecks.clear()
         // Prior measurements still describe the same feed; its availability needs the new route.
         history.clear()
         cancelActive()
@@ -202,6 +217,7 @@ internal class SportsProbeQueue(
             for ((channelKey, candidate) in candidates) {
                 if (!allowed(current, candidate.channel)) {
                     rechecks.remove(candidate.key)
+                    longerRechecks.remove(candidate.key)
                     continue
                 }
                 val retrying = candidate.key in rechecks
@@ -245,6 +261,7 @@ internal class SportsProbeQueue(
         priority = emptyList()
         local.clear()
         rechecks.clear()
+        longerRechecks.clear()
         stopped = false
     }
 }

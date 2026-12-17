@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">O canal parou de enviar vídeo, por isso voltou ao direto.</string>
+    <string name="livetv_auto_backups">Cópias de segurança automáticas</string>
+    <string name="livetv_auto_backups_description">Guardadas antes de uma sincronização que podia remover algo · mais recente %1$s</string>
+    <string name="livetv_auto_backups_subtitle">A sincronização guarda uma cópia antes de uma alteração que possa remover grupos ou favoritos. São mantidas as 3 mais recentes. Escolha uma para a restaurar.</string>
+    <string name="livetv_sports_follow_all_sport">Seguir todas as %1$d ligas de %2$s</string>
+    <string name="livetv_sports_following_all_sport">A seguir todas as %1$d ligas de %2$s</string>
+    <string name="livetv_sports_following_some_sport">A seguir %1$d de %2$d ligas de %3$s: seguir as restantes</string>
+    <string name="livetv_sports_leagues_all_on">Ativar todas (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">Desativar todas (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">A procurar um canal para este jogo. Começa assim que for encontrado.</string>
+    <string name="livetv_recent_clear">Limpar vistos recentemente</string>
+    <string name="livetv_recent_cleared">Vistos recentemente limpos</string>
+    <string name="livetv_recent_remove">Remover de vistos recentemente</string>
+</resources>

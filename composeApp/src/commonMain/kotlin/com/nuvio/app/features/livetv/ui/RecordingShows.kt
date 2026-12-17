@@ -1,5 +1,8 @@
 package com.nuvio.app.features.livetv.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import nuvio.composeapp.generated.resources.livetv_rec_min_left
+import nuvio.composeapp.generated.resources.livetv_rec_watched
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -28,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,6 +127,7 @@ internal fun RecordedShowPage(
 ) {
     val tokens = MaterialTheme.nuvio
     PlatformBackHandler(enabled = true, onBack = onClose)
+    val spots by com.nuvio.app.features.livetv.record.RecordingResume.spots.collectAsStateWithLifecycle(initialValue = emptyMap())
     val first = show.episodes.first()
     val newest = show.episodes.maxBy { recordingAiredMs(it) }
     Column(modifier.fillMaxSize().background(tokens.colors.background).statusBarsPadding().liveTvSideInsets()) {
@@ -162,7 +167,11 @@ internal fun RecordedShowPage(
                     // The episode's name first, with its number smaller after it.
                     val name = rememberRecordingEpisodeName(rec)
                     RecordingRow(rec, now = recordingAiredMs(rec), onClick = { onPlay(rec) }, onLongClick = { onMenu(rec) },
-                        title = name ?: recordingEpisodeLabel(rec), statusLine = statusLines[recordingEntryKey(rec)],
+                        title = name ?: recordingEpisodeLabel(rec),
+                        statusLine = statusLines[recordingEntryKey(rec)] ?: spots[rec.id]?.let { spot ->
+                            if (spot.watched) stringResource(Res.string.livetv_rec_watched)
+                            else if (spot.inProgress) stringResource(Res.string.livetv_rec_min_left, spot.minutesLeft) else null
+                        },
                         synopsis = rememberRecordingAbout(rec),
                         titleExtra = name?.let { recordingEpisodeLabel(rec).takeIf { label -> !label.equals(it, ignoreCase = true) } })
                 }

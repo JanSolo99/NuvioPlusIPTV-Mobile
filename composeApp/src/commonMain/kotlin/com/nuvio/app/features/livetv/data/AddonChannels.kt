@@ -105,6 +105,71 @@ object AddonChannels {
     /** The same add-on, whether its address was saved with "/manifest.json" or without (the TV app saves it without). */
     fun sameAddon(a: String, b: String): Boolean = split(a) == split(b)
 
+    // ------------------------------------------------------------------ finding a list again
+
+    /** Where a list is found now, when its saved address or id stopped working. */
+    data class Moved(val url: String, val type: String, val catalog: String)
+
+    /**
+     * Finds a list again after an update failed because the add-on changed: a new address (an
+     * add-on reinstalled with new settings, like PenguPlay's) or a list renamed inside it. Looks in
+     * the saved add-on first, then in the installed add-ons: the one offering the same list, then
+     * the same add-on. Returns null when it isn't anywhere else, or nothing changed.
+     */
+    suspend fun relocate(pl: PlaylistSource, installed: List<ManagedAddon>): Moved? {
+        val oldManifest = try { fetch(manifestUrl(pl.url)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { null }
+        oldManifest?.let { m ->
+            findCatalog(m, pl)?.let { c ->
+                val moved = Moved(pl.url, c.str("type").orEmpty(), c.str("id").orEmpty())
+                return moved.takeIf { it.catalog != pl.addonCatalog || !it.type.equals(pl.addonType, true) }
+            }
+        }
+        val oldId = oldManifest?.str("id")?.trim()?.ifBlank { null }
+        val host = hostOf(split(pl.url).first)
+        fun rank(a: ManagedAddon): Int = when {
+            a.manifest?.catalogs.orEmpty().any { it.id == pl.addonCatalog && it.type.equals(pl.addonType, true) } -> 0
+            oldId != null && a.manifest?.id == oldId -> 1
+            hostOf(split(a.manifestUrl).first) == host -> 2
+            else -> 9
+        }
+        val candidates = installed
+            .filter { it.enabled && !sameAddon(it.manifestUrl, pl.url) && rank(it) < 9 }
+            .sortedBy { rank(it) }
+            .take(3)
+        for (a in candidates) {
+            val m = try { fetch(manifestUrl(a.manifestUrl)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { null } ?: continue
+            findCatalog(m, pl)?.let { c -> return Moved(a.manifestUrl, c.str("type").orEmpty(), c.str("id").orEmpty()) }
+        }
+        return null
+    }
+
+    /**
+     * The list in [manifest]: same id and type, else a channel list with the same name. (Never just
+     * "the other list": a list that's really gone mustn't quietly turn into a different one.)
+     */
+    private fun findCatalog(manifest: JsonObject, pl: PlaylistSource): JsonObject? {
+        val all = (manifest["catalogs"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        all.firstOrNull { it.str("id") == pl.addonCatalog && it.str("type").equals(pl.addonType, true) }?.let { return it }
+        val name = cleanName(pl.name)
+        return all.filter { isChannelList(it) }.firstOrNull { cleanName(it.str("name").orEmpty()).equals(name, true) }
+    }
+
+    /** [isChannelList] for a list as the add-on's details describe it. */
+    private fun isChannelList(c: JsonObject): Boolean {
+        if (c.str("type").orEmpty().lowercase() !in TYPES) return false
+        (c["extra"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.forEach { e ->
+            val n = e.str("name").orEmpty()
+            val required = (e["isRequired"] as? JsonPrimitive)?.contentOrNull == "true"
+            if (required && !n.equals("genre", true) && !n.equals("skip", true)) return false
+        }
+        (c["extraRequired"] as? JsonArray).orEmpty().forEach { r ->
+            val n = (r as? JsonPrimitive)?.contentOrNull.orEmpty()
+            if (!n.equals("genre", true) && !n.equals("skip", true)) return false
+        }
+        val t = (c.str("id").orEmpty() + " " + c.str("name").orEmpty()).lowercase()
+        return NOT_CHANNELS.none { t.contains(it) }
+    }
+
     // ------------------------------------------------------------------ reading a list
 
     private data class Meta(val id: String, val type: String, val name: String, val logo: String?, val genre: String?)

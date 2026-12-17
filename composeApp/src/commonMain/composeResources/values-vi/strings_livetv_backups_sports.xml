@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">Kênh đã ngừng gửi video nên đã quay lại phát trực tiếp.</string>
+    <string name="livetv_auto_backups">Sao lưu tự động</string>
+    <string name="livetv_auto_backups_description">Được lưu trước một lần đồng bộ có thể xóa nội dung · mới nhất %1$s</string>
+    <string name="livetv_auto_backups_subtitle">Đồng bộ lưu một bản sao lưu trước thay đổi có thể xóa nhóm hoặc mục yêu thích. Giữ 3 bản mới nhất. Chọn một bản để khôi phục.</string>
+    <string name="livetv_sports_follow_all_sport">Theo dõi tất cả %1$d giải %2$s</string>
+    <string name="livetv_sports_following_all_sport">Đang theo dõi tất cả %1$d giải %2$s</string>
+    <string name="livetv_sports_following_some_sport">Đang theo dõi %1$d/%2$d giải %3$s: theo dõi phần còn lại</string>
+    <string name="livetv_sports_leagues_all_on">Bật tất cả (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">Tắt tất cả (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">Đang tìm kênh cho trận này. Trận sẽ phát ngay khi tìm thấy.</string>
+    <string name="livetv_recent_clear">Xóa mục đã xem gần đây</string>
+    <string name="livetv_recent_cleared">Đã xóa mục đã xem gần đây</string>
+    <string name="livetv_recent_remove">Xóa khỏi mục đã xem gần đây</string>
+</resources>

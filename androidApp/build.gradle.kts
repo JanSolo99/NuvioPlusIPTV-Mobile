@@ -103,6 +103,12 @@ android {
     // SourceSet accepts a resolved directory, rather than a Provider instance.
     sourceSets.getByName("main").jniLibs.directories.add(layout.buildDirectory.dir("generated/dvr/jniLibs").get().asFile.absolutePath)
     sourceSets.getByName("main").assets.directories.add(rootProject.file("native/dvr/licenses").absolutePath)
+    // The Usenet engine executable, downloaded and verified by native/usenet/android.gradle.kts,
+    // and its license notices.
+    sourceSets.getByName("main") {
+        jniLibs.directories.add("build/generated/usenet/jniLibs")
+        assets.directories.add("../native/usenet/licenses")
+    }
     sourceSets.getByName("main").baselineProfiles.directories.add("src/main/generated/baselineProfiles")
 
     // The test app's own name ("Nuvio + IPTV Test"); only added for test builds.
@@ -115,7 +121,12 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
         jniLibs {
+            // Also extracts the Usenet engine to nativeLibraryDir, where it can be executed.
             useLegacyPackaging = true
+            // Packaged exactly as published, so its checksum stays verifiable.
+            keepDebugSymbols += "**/libnuvio_usenet.so"
+            // Audio Sync uses the JNI API; these unused native APIs duplicate runtime code.
+            excludes += listOf("lib/*/libsherpa-onnx-c-api.so", "lib/*/libsherpa-onnx-cxx-api.so")
             pickFirsts += listOf(
                 "lib/*/libc++_shared.so",
                 "lib/*/libavcodec.so",
@@ -252,3 +263,7 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4:${libs.versions.composeMultiplatform.get()}")
     debugImplementation("androidx.compose.ui:ui-test-manifest:${libs.versions.composeMultiplatform.get()}")
 }
+
+extra["usenetSdkDirectory"] = androidComponents.sdkComponents.sdkDirectory.get().asFile.absolutePath
+extra["usenetNdkVersion"] = android.ndkVersion
+apply(from = rootProject.file("native/usenet/android.gradle.kts"))

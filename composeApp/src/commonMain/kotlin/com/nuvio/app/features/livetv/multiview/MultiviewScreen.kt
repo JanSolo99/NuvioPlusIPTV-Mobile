@@ -606,6 +606,7 @@ private fun MultiviewPane(
                 val player = rememberMultiviewPlayer(mayPlayChannel)
                 val state by player.state.collectAsStateWithLifecycle()
                 PlatformMultiviewSurface(player, Modifier.fillMaxSize())
+                LaunchedEffect(player, expanded) { player.setExpanded(expanded) }
                 DisposableEffect(player, channel) {
                     player.setMuted(true)
                     player.play(channel)

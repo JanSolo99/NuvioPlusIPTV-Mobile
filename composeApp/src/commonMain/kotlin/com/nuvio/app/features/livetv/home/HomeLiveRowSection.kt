@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
@@ -85,7 +86,10 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.home_hero_min_left
+import nuvio.composeapp.generated.resources.cw_action_go_to_details
 import nuvio.composeapp.generated.resources.home_rows_hold_edit
+import nuvio.composeapp.generated.resources.livetv_home_remove_continue
+import nuvio.composeapp.generated.resources.livetv_home_remove_home
 import nuvio.composeapp.generated.resources.home_rows_hold_fav_add
 import nuvio.composeapp.generated.resources.home_rows_hold_fav_remove
 import nuvio.composeapp.generated.resources.home_rows_hold_game_page
@@ -133,7 +137,7 @@ internal fun HomeLiveRowSection(rowKey: String, sectionPadding: Dp, modifier: Mo
         HomeLiveRow.KIND_SPORTS -> SportsRow(row, title, sectionPadding, modifier, onEdit)
         HomeLiveRow.KIND_DOWNLOADS -> DownloadsHomeRow(title, sectionPadding, modifier)
         HomeLiveRow.KIND_RECORDINGS -> RecordingsHomeRow(title, sectionPadding, modifier)
-        else -> VodRow(row, title, sectionPadding, modifier)
+        else -> VodRow(row, title, sectionPadding, modifier, onEdit)
     }
     if (editing) HomeRowEditSheet(row = row, onDismiss = { editing = false })
 }
@@ -425,13 +429,39 @@ private fun GameHoldSheet(game: SportsWatchGame, onDismiss: () -> Unit, onPlay: 
 
 // ------------------------------------------------------------------ On Demand
 
+/** Hold on an On Demand card: its details, taking it off Home (or off Continue Watching), editing the row. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun VodRow(row: HomeLiveRow, title: String, sectionPadding: Dp, modifier: Modifier) {
+private fun VodHoldSheet(item: VodItem, continueRow: Boolean, onDismiss: () -> Unit, onOpen: () -> Unit, onRemove: () -> Unit, onEdit: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun close(then: () -> Unit) { scope.launch { dismissNuvioBottomSheet(sheetState) { onDismiss(); then() } } }
+    val tokens = MaterialTheme.nuvio
+    NuvioModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(Modifier.padding(horizontal = NuvioTokens.Space.s16, vertical = NuvioTokens.Space.s10)) {
+            Text(item.displayTitle, style = MaterialTheme.typography.titleMedium, color = tokens.colors.textPrimary,
+                fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        NuvioBottomSheetActionRow(stringResource(Res.string.cw_action_go_to_details), icon = Icons.Filled.Info, onClick = { close(onOpen) })
+        NuvioBottomSheetActionRow(
+            stringResource(if (continueRow) Res.string.livetv_home_remove_continue else Res.string.livetv_home_remove_home),
+            icon = Icons.Filled.Delete,
+            onClick = { close(onRemove) },
+        )
+        NuvioBottomSheetDivider()
+        NuvioBottomSheetActionRow(stringResource(Res.string.home_rows_hold_edit), icon = Icons.Filled.Edit, onClick = { close(onEdit) })
+        Spacer(Modifier.height(NuvioTokens.Space.s12))
+    }
+}
+
+@Composable
+private fun VodRow(row: HomeLiveRow, title: String, sectionPadding: Dp, modifier: Modifier, onEdit: () -> Unit) {
     val all by HomeLiveRowsData.vodItems.collectAsStateWithLifecycle()
     val items = all[row.id].orEmpty()
     if (items.isEmpty()) return
     val watchedState by WatchedRepository.uiState.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<VodItem?>(null) }
+    var held by remember { mutableStateOf<VodItem?>(null) }
     // Continue Watching On Demand has no page of its own to see all.
     val seeAll = HomeLiveRowActions.openVodSeeAll?.takeIf { row.source != HomeLiveRow.VOD_CONTINUE }?.let { go ->
         {
@@ -465,7 +495,17 @@ private fun VodRow(row: HomeLiveRow, title: String, sectionPadding: Dp, modifier
             isWatched = watched,
             modifier = artwork.modifier,
             onClick = { selected = item },
-            onLongClick = { selected = item },
+            onLongClick = { held = item },
+        )
+    }
+    held?.let { item ->
+        VodHoldSheet(
+            item = item,
+            continueRow = row.source == HomeLiveRow.VOD_CONTINUE,
+            onDismiss = { held = null },
+            onOpen = { selected = item },
+            onRemove = { HomeLiveRowsData.removeFromHome(row, item) },
+            onEdit = onEdit,
         )
     }
     val actions = OnDemandSearchBridge.actions

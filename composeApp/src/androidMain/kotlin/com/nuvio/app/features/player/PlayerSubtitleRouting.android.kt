@@ -58,7 +58,7 @@ internal fun subtitleDataSourceFactory(
 ): DataSource.Factory = DefaultDataSource.Factory(
     context,
     SubtitleRequestHeaderDataSourceFactory(
-        upstreamFactory = PlayerPlaybackNetworking.createHttpDataSourceFactory(),
+        upstreamFactory = PlayerPlaybackNetworking.createHttpDataSourceFactory(recordVpnMedia = false),
         externalSubtitles = externalSubtitles,
     ),
 )

@@ -184,12 +184,17 @@ object HomeCatalogSettingsSyncService {
     private fun applyRemotePayload(
         payload: SyncHomeCatalogPayload,
     ) {
+        val sharingTransaction=com.nuvio.app.features.sharing.SharingTransactions.begin()
+        try {
+
         isSyncingFromRemote = true
         try {
             HomeCatalogSettingsRepository.applyFromRemote(payload)
         } finally {
             isSyncingFromRemote = false
         }
+
+        } finally { com.nuvio.app.features.sharing.SharingTransactions.finish(sharingTransaction) }
     }
 
     private suspend fun fetchRemoteBlob(
@@ -207,7 +212,7 @@ object HomeCatalogSettingsSyncService {
         settingsJson: JsonObject,
         localPayload: SyncHomeCatalogPayload,
     ): SyncHomeCatalogPayload? = runCatching {
-        val decoded = json.decodeFromJsonElement(SyncHomeCatalogPayload.serializer(), settingsJson)
+        val decoded = json.decodeFromJsonElement(SyncHomeCatalogPayload.serializer(), com.nuvio.app.features.sharing.SharingHomeTransfer.mask(settingsJson,json.encodeToJsonElement(SyncHomeCatalogPayload.serializer(),localPayload).jsonObject,ProfileRepository.activeProfileId))
         decoded.copy(
             showCatalogType = if (settingsJson.containsKey(SHOW_CATALOG_TYPE_KEY)) {
                 decoded.showCatalogType
@@ -230,6 +235,6 @@ object HomeCatalogSettingsSyncService {
         val remoteJson = cachedSharedSettings
             ?.takeIf { cached -> cached.token == token }
             ?.settingsJson
-        return mergeHomeCatalogSettingsJson(remoteJson = remoteJson, localJson = localJson)
+        return mergeHomeCatalogSettingsJson(remoteJson = remoteJson, localJson = com.nuvio.app.features.sharing.SharingHomeTransfer.mask(localJson,remoteJson ?: JsonObject(emptyMap()),token.profileId))
     }
 }

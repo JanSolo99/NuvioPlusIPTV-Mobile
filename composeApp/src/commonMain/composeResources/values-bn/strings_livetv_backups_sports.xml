@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">চ্যানেলটি ভিডিও পাঠানো বন্ধ করেছে, তাই লাইভে ফিরে আসা হয়েছে।</string>
+    <string name="livetv_auto_backups">স্বয়ংক্রিয় ব্যাকআপ</string>
+    <string name="livetv_auto_backups_description">সিঙ্ক কিছু সরিয়ে দেওয়ার আগে সংরক্ষিত · সর্বশেষ %1$s</string>
+    <string name="livetv_auto_backups_subtitle">সেটআপ সিঙ্ক গ্রুপ বা প্রিয় সরাতে পারে এমন পরিবর্তনের আগে একটি ব্যাকআপ রাখে। সর্বশেষ ৩টি রাখা হয়। পুনরুদ্ধার করতে একটি বেছে নিন।</string>
+    <string name="livetv_sports_follow_all_sport">%2$s-এর সব %1$d লিগ ফলো করুন</string>
+    <string name="livetv_sports_following_all_sport">%2$s-এর সব %1$d লিগ ফলো করছেন</string>
+    <string name="livetv_sports_following_some_sport">%3$s-এর %2$d লিগের মধ্যে %1$d ফলো করছেন: বাকিগুলো ফলো করুন</string>
+    <string name="livetv_sports_leagues_all_on">সব চালু করুন (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">সব বন্ধ করুন (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">এই খেলার জন্য চ্যানেল খোঁজা হচ্ছে। পাওয়া মাত্রই চালু হবে।</string>
+    <string name="livetv_recent_clear">সম্প্রতি দেখা মুছুন</string>
+    <string name="livetv_recent_cleared">সম্প্রতি দেখা মুছে ফেলা হয়েছে</string>
+    <string name="livetv_recent_remove">সম্প্রতি দেখা থেকে সরান</string>
+</resources>

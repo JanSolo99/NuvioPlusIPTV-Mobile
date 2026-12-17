@@ -11,7 +11,7 @@ actual object SeasonViewModeStorage {
     private var preferences: SharedPreferences? = null
 
     fun initialize(context: Context) {
-        preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        preferences = com.nuvio.app.features.sharing.SharingPreferences("native:nuvio_season_view_mode",context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE))
     }
 
     actual fun load(): SeasonViewMode? =

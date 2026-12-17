@@ -9,4 +9,5 @@
     <string name="livetv_show_on_profiles_description">Профілі, вимкнені тут, не отримують каналів, On Demand і Sports з %1$s. Сам плейлист лишається для всіх</string>
     <string name="livetv_vod_hide_non_english">Приховати неангломовні фільми</string>
     <string name="livetv_vod_hide_non_english_description">Приховує фільми й серіали, зняті іншою мовою (перевірка за TMDB і за мовними групами та мітками провайдера). Приховані фільми ніколи не завантажуються і не шукаються.</string>
+    <string name="livetv_sort_a_z">Сортувати за назвою (A–Z)</string>
 </resources>

@@ -11,7 +11,7 @@ internal object AutoSyncPreferencesAndroid {
     private const val syncToleranceMsKey = "auto_sync_tolerance_ms"
 
     fun initialize(context: Context) {
-        val preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        val preferences = com.nuvio.app.features.sharing.SharingPreferences("native:nuvio_autosync_settings",context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE))
         AutoSyncPreferencesRepository.installPersistence(
             load = {
                 val key = ProfileScopedKey.of(preferredSubtitleAutoSyncOnStartKey)

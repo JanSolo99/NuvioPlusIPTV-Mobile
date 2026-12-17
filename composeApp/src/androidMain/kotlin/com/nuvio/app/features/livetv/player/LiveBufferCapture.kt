@@ -108,6 +108,12 @@ internal class LiveBufferCapture(
     private var segmenter: TsSegmenter? = null
     @Volatile var savedMs: Long = 0
         private set
+    /**
+     * Live HLS: the channel stopped sending (nothing new for a while, or its list kept failing).
+     * What was saved stays playable to its end, then the player goes back to live.
+     */
+    @Volatile var stoppedSending: Boolean = false
+        private set
     private val fast = onLive?.takeIf { continuous && !hls }?.let { live -> LiveBufferFastTs(
         disk, connections, url, headers, options, { valid },
         progress = { trimmed, saved -> trimmedMs = trimmed; savedMs = saved },
@@ -225,6 +231,17 @@ internal class LiveBufferCapture(
         var firstVideo: LiveBufferHls.Media? = if (choice == null) LiveBufferHls.parseMedia(text) else null
         var failures = 0
         var firstBatch = true
+        // When a new piece last came in, for a channel that keeps answering but sends nothing new.
+        var lastNewPiece = android.os.SystemClock.elapsedRealtime()
+        // Ends the saved playlists so play reaches their end (and goes back to live) instead of
+        // waiting for pieces that will never come; the files stay until the viewer leaves them.
+        suspend fun endSaved() {
+            stoppedSending = true
+            if (videoFile.isFile) video.write(videoFile, ended = true)
+            if (audio != null && audioFile.isFile) audio.write(audioFile, ended = true)
+            disk.refresh()
+            kotlinx.coroutines.awaitCancellation()
+        }
         suspend fun publish() {
             if (published || !videoFile.isFile || (audio != null && !audioFile.isFile)) return
             published = true
@@ -236,7 +253,7 @@ internal class LiveBufferCapture(
             try {
                 val media = firstVideo?.also { firstVideo = null } ?: video.fetch()
                 if (media.encrypted) throw IOException("Encrypted HLS")
-                video.saveNew(media, startAt = { LiveBufferHls.startIndex(it.pieces, leadMs ?: 1) }, onPiece = {
+                val added = video.saveNew(media, startAt = { LiveBufferHls.startIndex(it.pieces, leadMs ?: 1) }, onPiece = {
                     trimmedMs += (video.trim(options.windowSeconds) * 1000).toLong()
                     video.write(videoFile, ended = false)
                     disk.refresh()
@@ -255,11 +272,25 @@ internal class LiveBufferCapture(
                 firstBatch = false
                 if (media.ended) throw IOException("Live HLS ended")
                 failures = 0
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (added > 0.0) lastNewPiece = now
+                // Nothing new for 3 piece lengths (at least 30 s): the channel stopped sending.
+                else if (continuous && published && now - lastNewPiece > maxOf(video.target * 3_000L, 30_000L)) endSaved()
                 delay((video.target * 500L).coerceIn(250, 3000))
             } catch (failure: IOException) {
                 checkValid()
-                if (++failures > 2 || firstBatch || failure.message?.contains("Encrypted") == true ||
+                if (firstBatch || failure.message?.contains("Encrypted") == true ||
                     failure.message?.contains("Unsupported") == true || failure.message?.contains("limit") == true) throw failure
+                failures++
+                // Once something is saved, a live channel's list gets several tries (2, 4, then
+                // 8 s apart); after that, what's saved plays to its end and then it goes live.
+                if (continuous && published) {
+                    if (failures > 5) endSaved()
+                    video.restart(); audio?.restart()
+                    delay(minOf(2_000L shl (failures - 1), 8_000L))
+                    continue
+                }
+                if (failures > 2) throw failure
                 video.restart(); audio?.restart()
                 delay(500L * failures)
             }

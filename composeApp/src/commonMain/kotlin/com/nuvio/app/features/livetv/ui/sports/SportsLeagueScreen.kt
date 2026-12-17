@@ -47,6 +47,7 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.features.livetv.model.LiveTvClock
 import com.nuvio.app.features.livetv.sports.GameState
+import com.nuvio.app.features.livetv.sports.SportsAutoplay
 import com.nuvio.app.features.livetv.sports.SportsCatalog
 import com.nuvio.app.features.livetv.sports.SportsEventListings
 import com.nuvio.app.features.livetv.sports.SportsDates
@@ -160,7 +161,7 @@ fun SportsLeagueScreen(
                 verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
             ) {
                 if (games.isEmpty()) item { Text("No games known for the days ahead.", style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textMuted, modifier = Modifier.padding(vertical = NuvioTokens.Space.s16)) }
-                items(games, key = { it.id }) { ev -> GameCard(ev, follows, now, use24h, settings.hideScores, channels = null) { actions.onOpenGame(ev) } }
+                items(games, key = { it.id }) { ev -> GameCard(ev, follows, now, use24h, settings.hideScores, channels = null) { SportsAutoplay.selectGame(ev, actions) } }
             }
         } else {
             when {

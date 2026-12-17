@@ -14,6 +14,8 @@ interface MultiviewPlayer {
     fun play(channel: LiveChannel)
     fun setMuted(muted: Boolean)
     fun setPaused(paused: Boolean)
+    /** The pane is shown full size (expanded): an HDR picture can then use the phone's video window. */
+    fun setExpanded(expanded: Boolean) {}
     fun release()
     suspend fun releaseAndJoin() = release()
 }

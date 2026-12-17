@@ -58,3 +58,23 @@ internal suspend fun playlistDownloadItem(request: PlaylistDownloadSource): Pair
         throw PlaylistDownloadUnavailableException()
     return item to episode
 }
+
+/**
+ * Downloads are shared by every profile; each profile still doesn't see ones from playlists or
+ * On Demand groups it hides or has PIN-locked. Older On Demand downloads only know their playlist
+ * (from the title's id), so only a hidden playlist hides those.
+ */
+internal fun downloadShownTo(
+    item: com.nuvio.app.features.downloads.DownloadItem,
+    user: com.nuvio.app.features.livetv.model.LiveUserState,
+    pinEnabled: Boolean,
+): Boolean {
+    val category = item.vodCategory ?: item.playlistSource?.categoryUid
+    val playlist = category?.split(':', limit = 3)?.getOrNull(1)
+        ?: item.videoId.takeIf { it.startsWith("${OnDemandPlayback.PROVIDER_ID}:") }
+            ?.removePrefix("${OnDemandPlayback.PROVIDER_ID}:")?.split(':', limit = 3)?.getOrNull(1)
+        ?: return true
+    if (playlist in user.hiddenPlaylists) return false
+    if (category == null) return true
+    return !user.hidesVodCategory(category) && !(pinEnabled && "vod:$category" in user.lockedGroups)
+}

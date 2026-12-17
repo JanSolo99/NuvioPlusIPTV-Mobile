@@ -54,6 +54,7 @@ import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.features.livetv.data.LiveTvPreferences
 import com.nuvio.app.features.livetv.data.LiveTvRepository
 import com.nuvio.app.features.livetv.model.ChannelGroup
+import com.nuvio.app.features.livetv.model.ChannelSort
 import com.nuvio.app.features.livetv.model.LiveChannel
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
@@ -234,6 +235,10 @@ private fun ManageChannels(all: LiveTvListState, hidden: Set<String>, groupId: S
     fun saveOrder() {
         val g = selected?.group ?: return
         val keys = order.map { it.key }
+        // Arranging Favorites / your own group while Name or Number sort is on keeps your order there.
+        if ((g.id == ChannelGroup.FAVORITES || g.id.startsWith(ChannelGroup.CUSTOM_PREFIX)) &&
+            LiveTvPreferences.settings.value.channelSort != ChannelSort.PLAYLIST
+        ) LiveTvPreferences.markOwnOrder(g.id)
         when {
             g.id == ChannelGroup.FAVORITES -> LiveTvPreferences.setFavoritesOrder(keys)
             g.id.startsWith(ChannelGroup.CUSTOM_PREFIX) -> LiveTvPreferences.setCustomGroupOrder(g.id, keys)

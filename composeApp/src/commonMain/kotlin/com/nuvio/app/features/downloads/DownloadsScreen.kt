@@ -81,7 +81,7 @@ fun DownloadsScreen(
 ) {
     val uiState by remember {
         DownloadsRepository.ensureLoaded()
-        DownloadsRepository.uiState
+        DownloadsRepository.shownState
     }.collectAsStateWithLifecycle()
     val watchProgressState by remember {
         WatchProgressRepository.ensureLoaded()

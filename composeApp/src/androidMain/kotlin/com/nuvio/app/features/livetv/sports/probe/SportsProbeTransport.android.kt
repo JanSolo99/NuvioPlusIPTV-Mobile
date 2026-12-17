@@ -42,7 +42,7 @@ internal actual suspend fun probeSportsSource(source: SportsProbeSource): Sports
     val revision = VpnPlaybackProtection.settingsRevision()
     fun current() = VpnPlaybackProtection.settingsRevision() == revision &&
         LiveTvPreferences.activeProfile.value == profile && ProfileRepository.activeProfileId == profile
-    val timeoutMs = source.checkTimeoutMs.coerceIn(1L, SPORTS_PROBE_TIMEOUT_MS)
+    val timeoutMs = source.checkTimeoutMs.coerceIn(1L, maxOf(SPORTS_ADDON_PROBE_TIMEOUT_MS, SPORTS_PROBE_TIMEOUT_RECHECK_MS))
     var verified: SportsProbeResult? = null
     return boundedSportsProbeCheck(timeoutMs = timeoutMs, verified = { verified.takeIf { current() } }) { prepared ->
         serialProbes.withLock {

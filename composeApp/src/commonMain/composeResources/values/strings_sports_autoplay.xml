@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_sports_autoplay">Game Autoplay</string>
+    <string name="livetv_sports_autoplay_hint">What happens when you tap a live game.</string>
+    <string name="livetv_sports_autoplay_off">Off</string>
+    <string name="livetv_sports_autoplay_off_hint">Open the game and choose Watch or a channel.</string>
+    <string name="livetv_sports_autoplay_immediate">Play immediately</string>
+    <string name="livetv_sports_autoplay_immediate_hint">Play the top-ranked source.</string>
+    <string name="livetv_sports_autoplay_check">Check streams first</string>
+    <string name="livetv_sports_autoplay_check_hint">Play the best working source. If a check can’t confirm a stream, choose from the game’s channels.</string>
+    <string name="livetv_sports_autoplay_limit">Streams to Check</string>
+    <string name="livetv_sports_autoplay_limit_hint">Maximum number of streams autoplay checks before picking a source.</string>
+    <string name="livetv_sports_autoplay_checking">Checking streams…</string>
+    <string name="livetv_sports_autoplay_pick_source">Choose a stream from the channels for this game.</string>
+</resources>

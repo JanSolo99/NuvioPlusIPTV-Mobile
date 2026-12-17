@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">Каналът спря да изпраща видео, затова се върна към живо предаване.</string>
+    <string name="livetv_auto_backups">Автоматични резервни копия</string>
+    <string name="livetv_auto_backups_description">Запазени преди синхронизация, която може да премахне нещо · последно %1$s</string>
+    <string name="livetv_auto_backups_subtitle">Синхронизацията запазва копие преди промяна, която може да премахне групи или любими. Пазят се последните 3. Изберете едно, за да го възстановите.</string>
+    <string name="livetv_sports_follow_all_sport">Следвай всички %1$d лиги в %2$s</string>
+    <string name="livetv_sports_following_all_sport">Следвате всички %1$d лиги в %2$s</string>
+    <string name="livetv_sports_following_some_sport">Следвате %1$d от %2$d лиги в %3$s: следвайте останалите</string>
+    <string name="livetv_sports_leagues_all_on">Включи всички (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">Изключи всички (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">Търси се канал за този мач. Ще започне веднага щом бъде намерен.</string>
+    <string name="livetv_recent_clear">Изчисти наскоро гледани</string>
+    <string name="livetv_recent_cleared">Наскоро гледаните са изчистени</string>
+    <string name="livetv_recent_remove">Премахни от наскоро гледани</string>
+</resources>

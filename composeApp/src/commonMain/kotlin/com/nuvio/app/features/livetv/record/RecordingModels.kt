@@ -8,6 +8,7 @@ import com.nuvio.app.features.livetv.data.optLong
 import com.nuvio.app.features.livetv.data.optString
 import com.nuvio.app.features.livetv.data.strings
 import com.nuvio.app.features.livetv.model.CatchupInfo
+import com.nuvio.app.features.livetv.model.ChannelPlacement
 import com.nuvio.app.features.livetv.model.EpgProgram
 import com.nuvio.app.features.livetv.model.LiveChannel
 import com.nuvio.stalker.StalkerStreamRef
@@ -155,7 +156,8 @@ data class ChannelSnapshot(
     }
 
     companion object {
-        fun of(c: LiveChannel) = ChannelSnapshot(c.key, c.sourceId, c.name, c.logo,
+        // A recording is of the stream, whichever spot it was set from: kept on the original.
+        fun of(c: LiveChannel) = ChannelSnapshot(ChannelPlacement.baseKeyOf(c.key), c.sourceId, c.name, c.logo,
             c.stalker?.let { com.nuvio.app.features.livetv.stalker.StalkerGateway.locator(c.sourceId, it) } ?: c.url,
             if (c.stalker == null) c.headers else emptyMap(), c.catchup, c.stalker)
 
@@ -205,6 +207,8 @@ data class RecordingSchedule(
     /** Private phone Calendar ownership; never a portable TV plan or a general series rule. */
     val calendarPlanOwner: String? = null,
     val calendarPlanTag: String? = null,
+    /** Channels this airing's catch-up already failed on (the series' channel, then backups tried). */
+    val tried: List<String> = emptyList(),
 ) {
     val pre: Long get() = if (preMs >= 0) preMs else RecordingRules.PRE_MS
     val post: Long get() = if (postMs >= 0) postMs else RecordingRules.POST_MS
@@ -221,6 +225,7 @@ data class RecordingSchedule(
         guideStartMs?.let { put("guideStartMs", it) }
         calendarPlanOwner?.let { put("calendarPlanOwner", it) }
         calendarPlanTag?.let { put("calendarPlanTag", it) }
+        if (tried.isNotEmpty()) put("tried", buildJsonArray { tried.forEach { add(it) } })
     }
 
     companion object {
@@ -244,6 +249,7 @@ data class RecordingSchedule(
             guideStartMs = if (o.containsKey("guideStartMs")) o.optLong("guideStartMs") else null,
             calendarPlanOwner = o.optString("calendarPlanOwner").takeIf { it.isNotBlank() && it.length <= 256 },
             calendarPlanTag = o.optString("calendarPlanTag").takeIf { it.isNotBlank() && it.length <= 512 },
+            tried = o.optJSONArray("tried")?.strings()?.filter { it.isNotBlank() }.orEmpty(),
         )
     }
 }
@@ -268,6 +274,10 @@ data class SeriesRule(
     val matchKeyword: Boolean = false,
     /** Stored guide start times of individual keyword airings the user canceled. */
     val skippedStarts: List<Long> = emptyList(),
+    /** Backup channels turned off for this series (catch-up isn't tried from other playlists). */
+    val backupsOff: Boolean = false,
+    /** Copies in other playlists (channel keys) unticked in Backup channels. */
+    val backupSkip: List<String> = emptyList(),
 ) {
     val norm: String get() = RecordingRules.normalizeTitle(title)
     val hasOwnTimes: Boolean get() = preMin >= 0 || postMin >= 0
@@ -279,6 +289,8 @@ data class SeriesRule(
         put("preMin", preMin); put("postMin", postMin)
         if (matchKeyword) put("matchKeyword", true)
         if (skippedStarts.isNotEmpty()) put("skippedStarts", buildJsonArray { skippedStarts.forEach { add(it) } })
+        if (backupsOff) put("backupsOff", true)
+        if (backupSkip.isNotEmpty()) put("backupSkip", buildJsonArray { backupSkip.forEach { add(it) } })
     }
 
     companion object {
@@ -292,9 +304,22 @@ data class SeriesRule(
             o.optBoolean("matchKeyword"),
             o.optJSONArray("skippedStarts")?.mapNotNull { (it as? JsonPrimitive)?.content?.toLongOrNull() }
                 ?.filter { it > 0L }.orEmpty(),
+            o.optBoolean("backupsOff"),
+            o.optJSONArray("backupSkip")?.strings()?.filter { it.isNotBlank() }.orEmpty(),
         )
     }
 }
+
+/** A copy of a series' channel in another playlist (Backup channels). */
+data class SeriesBackupCopy(
+    val channel: LiveChannel,
+    val playlistName: String,
+    val catchupDays: Int,
+    /** Has catch-up, so it can be used. */
+    val usable: Boolean,
+    /** Unticked in Backup channels. */
+    val skipped: Boolean,
+)
 
 /**
  * A recording set by hand that repeats: the same time on the chosen days of the week ([days]:
@@ -394,7 +419,7 @@ object RecordingRules {
 
     /** Whether [program] on [channelKey] is among [schedules]. */
     fun isScheduled(schedules: List<RecordingSchedule>, channelKey: String, program: EpgProgram): Boolean =
-        schedules.any { it.channel.key == channelKey && it.startMs == program.startMs }
+        schedules.any { it.channel.key == ChannelPlacement.baseKeyOf(channelKey) && it.startMs == program.startMs }
 
     /** A show title as compared between airings: lower case letters and digits, without LIVE / NEW marks. */
     fun normalizeTitle(title: String): String = cleanTitle(title).lowercase().filter { it.isLetterOrDigit() }

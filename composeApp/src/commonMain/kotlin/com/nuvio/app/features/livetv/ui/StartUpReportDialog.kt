@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -27,6 +28,7 @@ import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.livetv.model.LiveTvLoadReport
+import com.nuvio.app.features.livetv.model.ReportSettingsLines
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_close
 import nuvio.composeapp.generated.resources.livetv_report_copied_full
@@ -59,7 +61,7 @@ internal fun StartUpReportDialog(onDismiss: () -> Unit) {
 
     DialogSurface(onDismissRequest = onDismiss, title = title, message = stringResource(Res.string.livetv_report_subtitle)) {
         Text(
-            LiveTvLoadReport.buildLine + "\n" + LiveTvLoadReport.deviceLine,
+            (listOf(LiveTvLoadReport.buildLine, LiveTvLoadReport.deviceLine) + remember { ReportSettingsLines.lines() }).joinToString("\n"),
             style = MaterialTheme.typography.bodySmall,
             color = tokens.colors.textSecondary,
         )

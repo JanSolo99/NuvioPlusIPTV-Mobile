@@ -472,7 +472,9 @@ class MultiviewAndroidPlayerTest {
                 server.start()
                 fun request(recordDiagnostics: Boolean) {
                     server.enqueue(MockResponse().setBody("stream"))
-                    val factory = PlayerPlaybackNetworking.createHttpDataSourceFactory(recordDiagnostics = recordDiagnostics) as OkHttpDataSource.Factory
+                    val factory = PlayerPlaybackNetworking.createHttpDataSourceFactory(
+                        recordDiagnostics = recordDiagnostics, recordVpnMedia = false,
+                    ) as OkHttpDataSource.Factory
                     val protectedCalls = ReflectionHelpers.getField<Call.Factory>(factory, "callFactory")
                     assertTrue(protectedCalls is VpnHttpClient)
                     // Exercise the exact scoped baseline while isolating this diagnostics test

@@ -432,7 +432,7 @@ internal class XtreamClient(
         const val GUIDE_MAX_BYTES = 512 * 1024 * 1024
 
         /** http://host:port/(live/)?user/pass/id(.ext) */
-        internal val xtreamLink = Regex("""^(https?://[^/]+)/(?:live/)?([^/]+)/([^/]+)/(\d+)(\.[a-z0-9]+)?(\?.*)?$""", RegexOption.IGNORE_CASE)
+        internal val xtreamLink = Regex("""^(https?://[^?#\s]+?)/(?:live/)?([^/]+)/([^/]+)/(\d+)(\.[a-z0-9]+)?(\?.*)?$""", RegexOption.IGNORE_CASE)
 
         /** Plain-English reasons for the HTTP errors people actually hit. */
         fun httpError(code: Int): String = when (code) {

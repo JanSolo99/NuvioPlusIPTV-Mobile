@@ -228,7 +228,10 @@ private fun TmdbApiKeyRow(
             .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = if (isTablet) 16.dp else 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            modifier = Modifier.settingsSearchRow(stringResource(Res.string.settings_tmdb_personal_api_key)),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
                 text = stringResource(Res.string.settings_tmdb_personal_api_key),
                 style = MaterialTheme.typography.bodyLarge,
@@ -277,7 +280,10 @@ private fun TmdbLanguageRow(
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            modifier = Modifier.settingsSearchRow(stringResource(Res.string.settings_tmdb_preferred_language)),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
                 text = stringResource(Res.string.settings_tmdb_preferred_language),
                 style = MaterialTheme.typography.bodyLarge,

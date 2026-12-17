@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">Het kanaal stuurt geen beeld meer, dus je bent terug naar live.</string>
+    <string name="livetv_auto_backups">Automatische back-ups</string>
+    <string name="livetv_auto_backups_description">Opgeslagen vóór een synchronisatie die iets kon weghalen · nieuwste %1$s</string>
+    <string name="livetv_auto_backups_subtitle">Synchronisatie bewaart een back-up vóór een wijziging die groepen of favorieten kan weghalen. De nieuwste 3 blijven bewaard. Kies er een om te herstellen.</string>
+    <string name="livetv_sports_follow_all_sport">Alle %1$d %2$s-competities volgen</string>
+    <string name="livetv_sports_following_all_sport">Je volgt alle %1$d %2$s-competities</string>
+    <string name="livetv_sports_following_some_sport">Je volgt %1$d van %2$d %3$s-competities: de rest volgen</string>
+    <string name="livetv_sports_leagues_all_on">Alle %1$d aanzetten</string>
+    <string name="livetv_sports_leagues_all_off">Alle %1$d uitzetten</string>
+    <string name="livetv_sports_autoplay_finding">Er wordt een kanaal voor deze wedstrijd gezocht. Hij start zodra er een gevonden is.</string>
+    <string name="livetv_recent_clear">Recent bekeken wissen</string>
+    <string name="livetv_recent_cleared">Recent bekeken gewist</string>
+    <string name="livetv_recent_remove">Verwijderen uit recent bekeken</string>
+</resources>

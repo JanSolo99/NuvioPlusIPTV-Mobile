@@ -186,6 +186,35 @@ class PhoneDeviceSettingsBackupTest {
         assertEquals("", inherited.currentSettings().recordingStorage)
     }
 
+
+    @Test fun networkFolderBackupRestoresBothLocationsEvenWithLocalRecordingStorage() = runTest {
+        val source = store()
+        val savedFolder = NetworkFolderConfig("home.test", "media", "TV", "viewer", "fixture",
+            awayHost = "away.test:445", useAway = true)
+        val seed = savedFolder.toJson(includeLocations = false)
+        source.setNetworkFolderJson(savedFolder.toJson(), seed)
+        assertEquals("", source.currentSettings().recordingStorage)
+
+        val backup = source.exportForBackup()
+        val target = store()
+        importBackupFile(exportBackupFileText(source, "fixture", "Fixture", 1), target) {}.getOrThrow()
+        assertEquals(savedFolder, NetworkFolderConfig.fromJson(target.currentNetworkFolderJson()))
+        assertEquals("", target.currentSettings().recordingStorage)
+        assertFalse(source.exportForSync().toString().contains("away.test"))
+
+        val other = savedFolder.copy(host = "other-home.test", awayHost = "other-away.test", useAway = false)
+        target.setNetworkFolderJson(other.toJson(), other.toJson(includeLocations = false))
+        target.importFromSync(backup)
+        assertEquals(other, NetworkFolderConfig.fromJson(target.currentNetworkFolderJson()))
+        target.importFromBackup(store().exportForBackup())
+        assertEquals(other, NetworkFolderConfig.fromJson(target.currentNetworkFolderJson()))
+
+        val autoSaved = DeviceLocalSettingsBackup.keepSaved(target.exportForSync(), backup)
+        val restoredFromDrive = store()
+        restoredFromDrive.importFromBackup(autoSaved)
+        assertEquals(savedFolder, NetworkFolderConfig.fromJson(restoredFromDrive.currentNetworkFolderJson()))
+    }
+
     @Test fun upgradePreservesOnlyAnAlreadySelectedNetworkDestinationWithItsOwnLocalConfiguration() {
         val folder = PrefValue.Str(NetworkFolderConfig("nas.example.test", "recordings").toJson())
         val old = mapOf("recording_storage" to PrefValue.Str("network"), LiveTvKeys.networkFolderOwn to folder)

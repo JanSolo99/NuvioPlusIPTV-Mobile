@@ -15,6 +15,9 @@ internal expect object LiveTvFiles {
     /** The file's size on disk, or 0. */
     fun size(dir: String, name: String): Long
 
+    /** Stable decoded content identity; download/check timestamps do not change it. */
+    fun contentStamp(dir: String, name: String): String
+
     /** Deletes the file (no error when it isn't there). */
     fun delete(dir: String, name: String)
 

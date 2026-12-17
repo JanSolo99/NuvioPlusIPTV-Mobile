@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">சேனல் வீடியோ அனுப்புவதை நிறுத்தியது, எனவே நேரலைக்குத் திரும்பியது.</string>
+    <string name="livetv_auto_backups">தானியங்கி காப்புப்பிரதிகள்</string>
+    <string name="livetv_auto_backups_description">எதையாவது நீக்கக்கூடிய ஒத்திசைவுக்கு முன் சேமிக்கப்பட்டது · சமீபத்தியது %1$s</string>
+    <string name="livetv_auto_backups_subtitle">குழுக்கள் அல்லது பிடித்தவற்றை நீக்கக்கூடிய மாற்றத்திற்கு முன் ஒத்திசைவு ஒரு காப்புப்பிரதியைச் சேமிக்கிறது. சமீபத்திய 3 வைக்கப்படும். மீட்டெடுக்க ஒன்றைத் தேர்ந்தெடுக்கவும்.</string>
+    <string name="livetv_sports_follow_all_sport">%2$s இன் அனைத்து %1$d லீக்குகளையும் பின்தொடரவும்</string>
+    <string name="livetv_sports_following_all_sport">%2$s இன் அனைத்து %1$d லீக்குகளையும் பின்தொடர்கிறீர்கள்</string>
+    <string name="livetv_sports_following_some_sport">%3$s இன் %2$d லீக்குகளில் %1$d ஐப் பின்தொடர்கிறீர்கள்: மீதமுள்ளவற்றைப் பின்தொடரவும்</string>
+    <string name="livetv_sports_leagues_all_on">அனைத்தையும் இயக்கு (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">அனைத்தையும் அணை (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">இந்தப் போட்டிக்கான சேனல் தேடப்படுகிறது. கிடைத்தவுடன் இயங்கும்.</string>
+    <string name="livetv_recent_clear">சமீபத்தில் பார்த்தவற்றை அழி</string>
+    <string name="livetv_recent_cleared">சமீபத்தில் பார்த்தவை அழிக்கப்பட்டன</string>
+    <string name="livetv_recent_remove">சமீபத்தில் பார்த்தவற்றிலிருந்து நீக்கு</string>
+</resources>

@@ -35,6 +35,7 @@ object LiveTvLoadReport {
     /** The whole report, as it's copied or shared. */
     fun fullText(): String = buildString {
         append(buildLine).append('\n').append(deviceLine)
+        ReportSettingsLines.lines().forEach { append('\n').append(it) }
         _lines.value.forEach { append('\n').append(it) }
     }
 
@@ -44,7 +45,8 @@ object LiveTvLoadReport {
      * timings always stay, and routine lines go first (oldest first) when it's still too long.
      */
     fun shortText(limit: Int = 1_900): String = ReportShortener.shorten(
-        header = "phone ${AppVersionConfig.VERSION_NAME} (${AppVersionConfig.VERSION_CODE}) · $deviceLine",
+        header = (listOf("phone ${AppVersionConfig.VERSION_NAME} (${AppVersionConfig.VERSION_CODE}) · $deviceLine") +
+            ReportSettingsLines.lines()).joinToString("\n"),
         lines = _lines.value,
         limit = limit,
     )

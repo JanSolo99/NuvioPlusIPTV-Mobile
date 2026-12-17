@@ -1,11 +1,15 @@
 package com.nuvio.app.core.sync
+import kotlinx.serialization.json.*
+
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.storage.ProfileScopedKey
 import com.nuvio.app.features.collection.CollectionMobileSettingsRepository
 import com.nuvio.app.features.collection.CollectionMobileSettingsStorage
+import com.nuvio.app.features.debrid.DebridProviders
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DebridSettingsStorage
 import com.nuvio.app.features.details.MetaScreenSettingsStorage
@@ -13,7 +17,10 @@ import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.mdblist.MdbListMetadataService
 import com.nuvio.app.features.mdblist.MdbListSettingsStorage
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
+import com.nuvio.app.features.livetv.data.LiveTvPreferences
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
+import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsStorage
+import com.nuvio.app.features.notifications.StoredEpisodeReleaseNotificationsPayload
 import com.nuvio.app.features.player.PlayerSettingsStorage
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -38,15 +45,18 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepositor
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -62,6 +72,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 
 private const val PUSH_DEBOUNCE_MS = 1500L
+private const val MIRROR_DEBOUNCE_MS = 4000L
 
 object ProfileSettingsSync {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -83,17 +94,22 @@ object ProfileSettingsSync {
 
     private var observeJob: Job? = null
 
+    private var mirrorJob: Job? = null
+
     fun startObserving() {
         if (observeJob?.isActive == true) return
         ensureRepositoriesLoaded()
         ProviderCredentialSync.startObserving()
         MediaServerSync.startObserving()
         observeLocalChangesAndPush()
+        startMatchMirroring()
     }
 
     fun clearAccountState() {
         observeJob?.cancel()
         observeJob = null
+        mirrorJob?.cancel()
+        mirrorJob = null
         skipNextPushSignature = null
         ProviderCredentialSync.clearAccountState()
         MediaServerSync.clearAccountState()
@@ -179,34 +195,380 @@ object ProfileSettingsSync {
         }
     }
 
-    @OptIn(FlowPreview::class)
-    private fun observeLocalChangesAndPush() {
-        val signatureFlows = listOf(
-            ThemeSettingsRepository.selectedThemePreference.map { "theme" },
-            ThemeSettingsRepository.customThemePreference.map { "custom_theme_colors" },
-            ThemeSettingsRepository.amoledEnabled.map { "amoled" },
-            ThemeSettingsRepository.liquidGlassNativeTabBarEnabled.map { "liquid_glass_tab_bar" },
-            ThemeSettingsRepository.navBarGlowEnabled.map { "nav_bar_glow_enabled" },
-            ThemeSettingsRepository.navBarStyle.map { "nav_bar_style" },
-            PosterCardStyleRepository.uiState.map { "poster_card_style" },
-            CustomPosterUrlRepository.pattern.map { "custom_poster_url" },
-            CustomPosterUrlRepository.enabledScreens.map { "custom_poster_screens" },
-            CardDepthStyleRepository.uiState.map { "card_depth_style" },
-            PlayerSettingsRepository.uiState.map { "player" },
-            StreamBadgeSettingsRepository.uiState.map { "stream_badges" },
-            DebridSettingsRepository.uiState.map { "debrid" },
-            TmdbSettingsRepository.uiState.map { "tmdb" },
-            MdbListSettingsRepository.uiState.map { "mdblist" },
-            MetaScreenSettingsRepository.uiState.map { "meta" },
-            CollectionMobileSettingsRepository.uiState.map { "collection_mobile_settings" },
-            ContinueWatchingPreferencesRepository.uiState.map { "continue_watching" },
-            TrackingSettingsRepository.uiState.map { "trakt_settings" },
-            TraktCommentsSettings.enabled.map { "trakt_comments" },
-            EpisodeReleaseNotificationsRepository.uiState.map { "episode_release_alerts" },
+    /**
+     * Copies one profile's phone settings to another profile, once. Signed in, the server does
+     * the copy (the same call the TV app makes, for the phone's settings instead of the TV's)
+     * and the result is applied here; signed out, the copy happens on this phone. API keys are
+     * only copied when [copyProviderCredentials] is on, and only ones the target doesn't have
+     * yet. What stays unchanged is the same as what a settings sync leaves alone (see
+     * [exportSettingsBlob] and [ProfileSettingsCredentialPolicy]).
+     */
+    suspend fun copyProfileSetup(
+        sourceProfileId: Int,
+        targetProfileId: Int,
+        copyProviderCredentials: Boolean = false,
+        matchOnly: Boolean = false,
+    ): Result<Unit> {
+        ensureRepositoriesLoaded()
+        return syncMutex.withLock {
+            try {
+                require(sourceProfileId != targetProfileId)
+                val profiles = ProfileRepository.state.value.profiles
+                require(profiles.any { it.profileIndex == sourceProfileId })
+                require(profiles.any { it.profileIndex == targetProfileId })
+
+                val authState = AuthRepository.state.value
+                val signedIn = authState is AuthState.Authenticated && !authState.isAnonymous
+
+                if(matchOnly) {
+                    val account=AuthRepository.state.value
+                    val source=exportSettingsBlobFor(sourceProfileId)
+                    check(account==AuthRepository.state.value) { "The account changed during matching." }
+                    applyBlobToStorageFor(targetProfileId,source,sourceProfileId)
+                    if(ProfileRepository.activeProfileId==targetProfileId) com.nuvio.app.features.sharing.SharingController.reloadActive()
+                    LiveTvPreferences.platformSettingsChanged()
+                    if(signedIn) pushToRemoteLocked(targetProfileId,source,sourceProfileId)
+                    return@withLock Result.success(Unit)
+                }
+
+                val targetBlob = if (signedIn) {
+                    isServerSyncInFlight = true
+                    try {
+                        if (
+                            copyProviderCredentials &&
+                            ProfileRepository.activeProfileId in setOf(sourceProfileId, targetProfileId)
+                        ) {
+                            ProviderCredentialSync.syncFromRemote(ProfileRepository.activeProfileId)
+                        }
+                        // Make sure the server has the source's settings to copy from.
+                        if (sourceProfileId == ProfileRepository.activeProfileId) {
+                            pushToRemoteLocked(sourceProfileId, exportSettingsBlob())
+                        } else if (pullBlobFromRemote(sourceProfileId) == null) {
+                            pushToRemoteLocked(sourceProfileId, exportSettingsBlobFor(sourceProfileId))
+                        }
+
+                        val params = buildJsonObject {
+                            put("p_source_profile_id", sourceProfileId)
+                            put("p_target_profile_id", targetProfileId)
+                            put("p_copy_tv", false)
+                            put("p_copy_mobile", true)
+                            put("p_copy_desktop", false)
+                            put("p_copy_provider_credentials", copyProviderCredentials)
+                            put("p_replace_provider_credentials", false)
+                            putSyncOriginClientId()
+                        }
+                        val response = SupabaseProvider.client.postgrest.rpc("sync_copy_profile_setup", params)
+                        val copyResult = response.decodeList<ProfileSetupCopyResponse>().firstOrNull()
+                            ?: error("Profile settings copy returned no result")
+                        check(copyResult.sourceProfileId == sourceProfileId)
+                        check(copyResult.targetProfileId == targetProfileId)
+                        check(copyResult.mobileStatus == "copied" || copyResult.mobileStatus == "unchanged")
+                        if (copyProviderCredentials) {
+                            check(
+                                copyResult.providerCredentialsStatus in setOf(
+                                    "copied",
+                                    "copied_partial",
+                                    "kept_existing",
+                                    "unchanged",
+                                    "source_missing",
+                                )
+                            )
+                        }
+                        pullBlobFromRemote(targetProfileId) ?: error("Copied settings are unavailable")
+                    } finally {
+                        isServerSyncInFlight = false
+                    }
+                } else {
+                    exportSettingsBlobFor(sourceProfileId)
+                }
+
+                if (targetProfileId == ProfileRepository.activeProfileId) {
+                    isApplyingRemoteBlob = true
+                    try {
+                        applyRemoteBlob(targetBlob)
+                        skipNextPushSignature = currentObservedStateSignature()
+                    } finally {
+                        isApplyingRemoteBlob = false
+                    }
+                } else {
+                    applyBlobToStorageFor(targetProfileId, targetBlob)
+                }
+
+                if (copyProviderCredentials) {
+                    if (signedIn) {
+                        if (ProfileRepository.activeProfileId == targetProfileId) {
+                            ProviderCredentialSync.syncFromRemote(targetProfileId)
+                        }
+                    } else {
+                        copyProviderCredentialsLocally(sourceProfileId, targetProfileId)
+                    }
+                }
+                log.i { "Copied profile setup from $sourceProfileId to $targetProfileId" }
+                Result.success(Unit)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                log.e(error) { "Failed to copy profile setup from $sourceProfileId to $targetProfileId" }
+                Result.failure(error)
+            }
+        }
+    }
+
+    private suspend fun pullBlobFromRemote(profileId: Int): MobileProfileSettingsBlob? {
+        val params = buildJsonObject {
+            put("p_profile_id", profileId)
+            put("p_platform", MOBILE_SYNC_PLATFORM)
+        }
+        val result = SupabaseProvider.client.postgrest.rpc("sync_pull_profile_settings_blob", params)
+        val remoteJson = result.decodeList<SettingsBlobResponse>().firstOrNull()?.settingsJson ?: return null
+        return json.decodeFromJsonElement(MobileProfileSettingsBlob.serializer(), remoteJson)
+    }
+
+    /** [profileId]'s settings as a copyable blob, whichever profile is in use right now. */
+    private fun exportSettingsBlobFor(profileId: Int): MobileProfileSettingsBlob =
+        if (profileId == ProfileRepository.activeProfileId) {
+            exportSettingsBlob()
+        } else {
+            ProfileScopedKey.withProfile(profileId) { exportSettingsBlobFromStorage() }
+        }
+
+    /**
+     * The same blob [exportSettingsBlob] builds, read from storage only: the repositories hold
+     * the profile in use, so reading another profile must not touch them.
+     */
+    private fun exportSettingsBlobFromStorage(): MobileProfileSettingsBlob =
+        MobileProfileSettingsBlob(
+            features = MobileProfileSettingsFeatures(
+                themeSettings = ThemeSettingsStorage.exportToSyncPayload(),
+                posterCardStyleSettingsPayload = PosterCardStyleStorage.loadPayload().orEmpty().trim(),
+                customPosterUrlPattern = CustomPosterUrlStorage.loadPattern().orEmpty().trim(),
+                customPosterEnabledScreens = CustomPosterUrlStorage.loadEnabledScreens()
+                    ?.joinToString(",").orEmpty(),
+                cardDepthStyleSettingsPayload = CardDepthStyleStorage.loadPayload().orEmpty().trim(),
+                playerSettings = withoutProfileCredentials(
+                    PROFILE_PLAYER_SETTINGS_FEATURE,
+                    PlayerSettingsStorage.exportToSyncPayload(),
+                ),
+                streamBadgeSettings = StreamBadgeSettingsStorage.exportToSyncPayload(),
+                debridSettings = withoutProfileCredentials(
+                    PROFILE_DEBRID_SETTINGS_FEATURE,
+                    DebridSettingsStorage.exportToSyncPayload(),
+                ),
+                tmdbSettings = withoutProfileCredentials(
+                    PROFILE_TMDB_SETTINGS_FEATURE,
+                    TmdbSettingsStorage.exportToSyncPayload(),
+                ),
+                mdbListSettings = withoutProfileCredentials(
+                    PROFILE_MDBLIST_SETTINGS_FEATURE,
+                    MdbListSettingsStorage.exportToSyncPayload(),
+                ),
+                metaScreenSettingsPayload = MetaScreenSettingsStorage.loadPayload().orEmpty().trim(),
+                collectionMobileSettingsPayload = CollectionMobileSettingsStorage.loadPayload().orEmpty().trim(),
+                continueWatchingSettingsPayload = ContinueWatchingPreferencesStorage.loadPayload().orEmpty().trim(),
+                traktSettingsPayload = TraktSettingsStorage.loadPayload().orEmpty().trim(),
+                traktCommentsSettings = TraktCommentsStorage.exportToSyncPayload(),
+                notificationsSettings = NotificationsSettingsPayload(
+                    episodeReleaseAlertsEnabled = storedEpisodeReleaseAlertsEnabled(),
+                ),
+            ),
         )
 
+    private fun storedEpisodeReleaseAlertsEnabled(): Boolean {
+        val payload = EpisodeReleaseNotificationsStorage.loadPayload().orEmpty().trim()
+        if (payload.isEmpty()) return false
+        return runCatching {
+            json.decodeFromString(StoredEpisodeReleaseNotificationsPayload.serializer(), payload).enabled
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Writes [blob] into [profileId]'s stored settings without touching the profile in use.
+     * The repositories pick the new settings up when that profile is next used. This is the
+     * storage half of [applyRemoteBlob], which also reloads the live repositories.
+     */
+    private fun applyBlobToStorageFor(profileId:Int,incoming:MobileProfileSettingsBlob,matchSource:Int?=null) {
+        val transaction=com.nuvio.app.features.sharing.SharingTransactions.begin()
+        try { ProfileScopedKey.withProfile(profileId) {
+            val remote=json.encodeToJsonElement(MobileProfileSettingsBlob.serializer(),incoming).jsonObject
+            val local=json.encodeToJsonElement(MobileProfileSettingsBlob.serializer(),exportSettingsBlobFromStorage()).jsonObject
+            val filtered=JsonObject(remote+("features" to com.nuvio.app.features.sharing.SharingTransfer.core(remote.getValue("features").jsonObject,local.getValue("features").jsonObject,profileId,sourceProfile=matchSource,respectDeviceSync=matchSource==null)))
+            val blob=json.decodeFromJsonElement(MobileProfileSettingsBlob.serializer(),filtered)
+            ThemeSettingsStorage.replaceFromSyncPayload(blob.features.themeSettings)
+
+            PosterCardStyleStorage.savePayload(blob.features.posterCardStyleSettingsPayload)
+
+            CustomPosterUrlStorage.savePattern(blob.features.customPosterUrlPattern.ifBlank { null })
+            val remoteScreenKeys = blob.features.customPosterEnabledScreens
+                .takeIf { it.isNotBlank() }
+                ?.split(",")
+                ?.toSet()
+            CustomPosterUrlStorage.saveEnabledScreens(remoteScreenKeys)
+
+            CardDepthStyleStorage.savePayload(blob.features.cardDepthStyleSettingsPayload)
+
+            val localPlayerSettings = PlayerSettingsStorage.exportToSyncPayload()
+            val localIntroDbApiKey = PlayerSettingsStorage.loadIntroDbApiKey()
+            PlayerSettingsStorage.replaceFromSyncPayload(
+                preservingLocalProfileCredentials(
+                    PROFILE_PLAYER_SETTINGS_FEATURE,
+                    blob.features.playerSettings,
+                    localPlayerSettings,
+                ),
+            )
+            localIntroDbApiKey?.let(PlayerSettingsStorage::saveIntroDbApiKey)
+
+            StreamBadgeSettingsStorage.replaceFromSyncPayload(blob.features.streamBadgeSettings)
+
+            DebridSettingsStorage.replaceFromSyncPayload(
+                preservingLocalProfileCredentials(
+                    PROFILE_DEBRID_SETTINGS_FEATURE,
+                    blob.features.debridSettings,
+                    DebridSettingsStorage.exportToSyncPayload(),
+                ),
+            )
+
+            TmdbSettingsStorage.replaceFromSyncPayload(
+                preservingLocalProfileCredentials(
+                    PROFILE_TMDB_SETTINGS_FEATURE,
+                    blob.features.tmdbSettings,
+                    TmdbSettingsStorage.exportToSyncPayload(),
+                ),
+            )
+
+            MdbListSettingsStorage.replaceFromSyncPayload(
+                preservingLocalProfileCredentials(
+                    PROFILE_MDBLIST_SETTINGS_FEATURE,
+                    blob.features.mdbListSettings,
+                    MdbListSettingsStorage.exportToSyncPayload(),
+                ),
+            )
+
+            MetaScreenSettingsStorage.savePayload(blob.features.metaScreenSettingsPayload)
+
+            CollectionMobileSettingsStorage.savePayload(blob.features.collectionMobileSettingsPayload)
+
+            ContinueWatchingPreferencesStorage.savePayload(blob.features.continueWatchingSettingsPayload)
+
+            TraktSettingsStorage.savePayload(blob.features.traktSettingsPayload)
+
+            TraktCommentsStorage.replaceFromSyncPayload(blob.features.traktCommentsSettings)
+
+            // Only the on/off travels in the settings copy; the shows this profile follows
+            // stay its own.
+            val currentPayload = EpisodeReleaseNotificationsStorage.loadPayload().orEmpty().trim()
+            val stored = currentPayload.takeIf { it.isNotEmpty() }?.let { raw ->
+                runCatching {
+                    json.decodeFromString(StoredEpisodeReleaseNotificationsPayload.serializer(), raw)
+                }.getOrNull()
+            }
+            EpisodeReleaseNotificationsStorage.savePayload(
+                json.encodeToString(
+                    StoredEpisodeReleaseNotificationsPayload.serializer(),
+                    (stored ?: StoredEpisodeReleaseNotificationsPayload()).copy(
+                        enabled = blob.features.notificationsSettings.episodeReleaseAlertsEnabled,
+                    ),
+                ),
+            )
+        } } finally { com.nuvio.app.features.sharing.SharingTransactions.finish(transaction) }
+    }
+
+    /** Copies API keys the target doesn't have yet (signed-out copy; signed in, the server does this). */
+    private fun copyProviderCredentialsLocally(sourceProfileId: Int, targetProfileId: Int) {
+        fun copyMissing(read: () -> String?, write: (String) -> Unit) {
+            val sourceValue = ProfileScopedKey.withProfile(sourceProfileId) { read() }?.trim().orEmpty()
+            if (sourceValue.isEmpty()) return
+            val targetValue = ProfileScopedKey.withProfile(targetProfileId) { read() }?.trim().orEmpty()
+            if (targetValue.isEmpty()) {
+                ProfileScopedKey.withProfile(targetProfileId) { write(sourceValue) }
+            }
+        }
+        DebridProviders.all().forEach { provider ->
+            copyMissing(
+                read = { DebridSettingsStorage.loadProviderApiKey(provider.id) },
+                write = { DebridSettingsStorage.saveProviderApiKey(provider.id, it) },
+            )
+        }
+        copyMissing(
+            read = { TmdbSettingsStorage.loadApiKey() },
+            write = { TmdbSettingsStorage.saveApiKey(it) },
+        )
+        copyMissing(
+            read = { MdbListSettingsStorage.loadApiKey() },
+            write = { MdbListSettingsStorage.saveApiKey(it) },
+        )
+        copyMissing(
+            read = { PlayerSettingsStorage.loadAnimeSkipClientId() },
+            write = { PlayerSettingsStorage.saveAnimeSkipClientId(it) },
+        )
+        copyMissing(
+            read = { PlayerSettingsStorage.loadIntroDbApiKey() },
+            write = { PlayerSettingsStorage.saveIntroDbApiKey(it) },
+        )
+    }
+
+    /**
+     * Matched profiles ("Keep Matched"): when this profile's settings change, the profiles it
+     * is matched with get the same settings. Each matched profile keeps its own copy (the phone
+     * app and other devices read each profile's own), so a change is copied to them, without
+     * API keys. Live TV's choices need none of this: a matched group already shares one copy.
+     */
+    @OptIn(FlowPreview::class)
+    private fun startMatchMirroring() {
+        if (mirrorJob?.isActive == true) return
+        mirrorJob = scope.launch {
+            val lastSignatureByProfile = mutableMapOf<Int, String>()
+            combine(observedSignatureFlows()) {
+                ProfileRepository.activeProfileId to currentObservedStateSignature()
+            }
+                .distinctUntilChanged()
+                .debounce(MIRROR_DEBOUNCE_MS)
+                .collect { (profileId, signature) ->
+                    // The first value seen for a profile is what it already had, not a change.
+                    val previous = lastSignatureByProfile.put(profileId, signature)
+                    if (previous == null || previous == signature) return@collect
+                    if (isApplyingRemoteBlob || isServerSyncInFlight) return@collect
+                    if (signature != currentObservedStateSignature()) return@collect
+                    if (ProfileRepository.activeProfileId != profileId) return@collect
+                    val group = runCatching { LiveTvPreferences.profileMatchGroups.first() }.getOrNull()
+                        ?.firstOrNull { profileId in it } ?: return@collect
+                    (group - profileId).forEach { other ->
+                        copyProfileSetup(profileId, other, copyProviderCredentials = false, matchOnly = true)
+                            .onFailure { error ->
+                                log.w(error) { "Could not match profile $other to $profileId" }
+                            }
+                    }
+                }
+        }
+    }
+
+    private fun observedSignatureFlows(): List<Flow<String>> = listOf(
+        ThemeSettingsRepository.selectedThemePreference.map { "theme" },
+        ThemeSettingsRepository.customThemePreference.map { "custom_theme_colors" },
+        ThemeSettingsRepository.amoledEnabled.map { "amoled" },
+        ThemeSettingsRepository.liquidGlassNativeTabBarEnabled.map { "liquid_glass_tab_bar" },
+        ThemeSettingsRepository.navBarGlowEnabled.map { "nav_bar_glow_enabled" },
+        ThemeSettingsRepository.navBarStyle.map { "nav_bar_style" },
+        PosterCardStyleRepository.uiState.map { "poster_card_style" },
+        CustomPosterUrlRepository.pattern.map { "custom_poster_url" },
+        CustomPosterUrlRepository.enabledScreens.map { "custom_poster_screens" },
+        CardDepthStyleRepository.uiState.map { "card_depth_style" },
+        PlayerSettingsRepository.uiState.map { "player" },
+        StreamBadgeSettingsRepository.uiState.map { "stream_badges" },
+        DebridSettingsRepository.uiState.map { "debrid" },
+        TmdbSettingsRepository.uiState.map { "tmdb" },
+        MdbListSettingsRepository.uiState.map { "mdblist" },
+        MetaScreenSettingsRepository.uiState.map { "meta" },
+        CollectionMobileSettingsRepository.uiState.map { "collection_mobile_settings" },
+        ContinueWatchingPreferencesRepository.uiState.map { "continue_watching" },
+        TrackingSettingsRepository.uiState.map { "trakt_settings" },
+        TraktCommentsSettings.enabled.map { "trakt_comments" },
+        EpisodeReleaseNotificationsRepository.uiState.map { "episode_release_alerts" },
+    )
+
+    @OptIn(FlowPreview::class)
+    private fun observeLocalChangesAndPush() {
         observeJob = scope.launch {
-            combine(signatureFlows) { currentObservedStateSignature() }
+            combine(observedSignatureFlows()) { currentObservedStateSignature() }
                 .distinctUntilChanged()
                 .drop(1)
                 .debounce(PUSH_DEBOUNCE_MS)
@@ -224,11 +586,20 @@ object ProfileSettingsSync {
         }
     }
 
-    private suspend fun pushToRemoteLocked(profileId: Int, blob: MobileProfileSettingsBlob) {
+    private suspend fun pushToRemoteLocked(profileId: Int, blob: MobileProfileSettingsBlob,matchSource:Int?=null) {
+        val sharingStamp=com.nuvio.app.features.sharing.SharingTransactions.snapshot()
+        val policyRevision=com.nuvio.app.features.sharing.SharingPolicy.current.revision
+        val account=com.nuvio.app.core.auth.AuthRepository.state.value
+        val pullParams=buildJsonObject { put("p_profile_id",profileId); put("p_platform",MOBILE_SYNC_PLATFORM) }
+        val previous=SupabaseProvider.client.postgrest.rpc("sync_pull_profile_settings_blob",pullParams).decodeList<SettingsBlobResponse>().firstOrNull()?.settingsJson
+        check(policyRevision==com.nuvio.app.features.sharing.SharingPolicy.current.revision && account==com.nuvio.app.core.auth.AuthRepository.state.value) { "Sharing choices changed during sync." }
+        val local=json.encodeToJsonElement(MobileProfileSettingsBlob.serializer(),blob).jsonObject
+        val merged=JsonObject((previous.orEmpty()+local)+( "features" to com.nuvio.app.features.sharing.SharingTransfer.core(local.getValue("features").jsonObject,previous?.get("features")?.jsonObject ?: JsonObject(emptyMap()),profileId,true,sourceProfile=matchSource)))
+        com.nuvio.app.features.sharing.SharingTransactions.verify(sharingStamp)
         val params = buildJsonObject {
             put("p_profile_id", profileId)
             put("p_platform", MOBILE_SYNC_PLATFORM)
-            put("p_settings_json", json.encodeToJsonElement(MobileProfileSettingsBlob.serializer(), blob))
+            put("p_settings_json", merged)
             putSyncOriginClientId()
         }
         SupabaseProvider.client.postgrest.rpc("sync_push_profile_settings_blob", params)
@@ -274,7 +645,14 @@ object ProfileSettingsSync {
         )
     }
 
-    private fun applyRemoteBlob(blob: MobileProfileSettingsBlob) {
+    private fun applyRemoteBlob(incoming: MobileProfileSettingsBlob) {
+        val sharingTransaction=com.nuvio.app.features.sharing.SharingTransactions.begin()
+        try {
+
+        val current=json.encodeToJsonElement(MobileProfileSettingsBlob.serializer(),exportSettingsBlob()).jsonObject
+        val remote=json.encodeToJsonElement(MobileProfileSettingsBlob.serializer(),incoming).jsonObject
+        val filtered=JsonObject(remote+ ("features" to com.nuvio.app.features.sharing.SharingTransfer.core(remote.getValue("features").jsonObject,current.getValue("features").jsonObject,ProfileRepository.activeProfileId)))
+        val blob=json.decodeFromJsonElement(MobileProfileSettingsBlob.serializer(),filtered)
         ThemeSettingsStorage.replaceFromSyncPayload(blob.features.themeSettings)
         ThemeSettingsRepository.onProfileChanged()
 
@@ -352,6 +730,8 @@ object ProfileSettingsSync {
         TraktCommentsSettings.onProfileChanged()
 
         EpisodeReleaseNotificationsRepository.applyFromSyncEnabled(blob.features.notificationsSettings.episodeReleaseAlertsEnabled)
+
+        } finally { com.nuvio.app.features.sharing.SharingTransactions.finish(sharingTransaction) }
     }
 
     private fun ensureRepositoriesLoaded() {
@@ -415,4 +795,15 @@ private data class SettingsBlobResponse(
     @SerialName("profile_id") val profileId: Int = 0,
     @SerialName("settings_json") val settingsJson: JsonObject? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+/** What the server reports after copying one profile's settings to another (same answer the TV app reads). */
+@Serializable
+private data class ProfileSetupCopyResponse(
+    @SerialName("source_profile_id") val sourceProfileId: Int = 0,
+    @SerialName("target_profile_id") val targetProfileId: Int = 0,
+    @SerialName("tv_status") val tvStatus: String = "",
+    @SerialName("mobile_status") val mobileStatus: String = "",
+    @SerialName("desktop_status") val desktopStatus: String = "",
+    @SerialName("provider_credentials_status") val providerCredentialsStatus: String = "",
 )

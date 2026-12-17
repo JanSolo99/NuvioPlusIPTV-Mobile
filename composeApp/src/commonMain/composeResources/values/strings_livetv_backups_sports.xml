@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">The channel stopped sending video, so it's back to live.</string>
+    <string name="livetv_auto_backups">Automatic backups</string>
+    <string name="livetv_auto_backups_description">Saved before a sync could take something out · newest %1$s</string>
+    <string name="livetv_auto_backups_subtitle">Setup Sync saves one before a change that could take out groups or favorites. The newest 3 are kept. Pick one to restore it.</string>
+    <string name="livetv_sports_follow_all_sport">Follow all %1$d %2$s leagues</string>
+    <string name="livetv_sports_following_all_sport">Following all %1$d %2$s leagues</string>
+    <string name="livetv_sports_following_some_sport">Following %1$d of %2$d %3$s leagues: follow the rest</string>
+    <string name="livetv_sports_leagues_all_on">Turn all %1$d on</string>
+    <string name="livetv_sports_leagues_all_off">Turn all %1$d off</string>
+    <string name="livetv_sports_autoplay_finding">Looking for a channel for this game. It plays as soon as one is found.</string>
+    <string name="livetv_recent_clear">Clear recently watched</string>
+    <string name="livetv_recent_cleared">Recently watched cleared</string>
+    <string name="livetv_recent_remove">Remove from recently watched</string>
+</resources>

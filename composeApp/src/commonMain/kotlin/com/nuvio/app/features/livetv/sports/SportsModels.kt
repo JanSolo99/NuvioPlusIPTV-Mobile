@@ -30,6 +30,9 @@ enum class Sport(val label: String, val icon: String) {
     OTHER("More Sports", "🏅");
 
     /** Home team first with "v" (UK style) instead of away team first with "at" (US style). */
+    /** Scores are rare enough that each one is worth a pop-up (not basketball, where it would be every few seconds). */
+    val fewScores: Boolean get() = this == FOOTBALL || this == HOCKEY || this == AMERICAN_FOOTBALL || this == BASEBALL || this == RUGBY || this == LACROSSE
+
     val homeFirst: Boolean get() = this == FOOTBALL || this == RUGBY || this == CRICKET || this == AUSSIE_RULES || this == HANDBALL
 }
 
@@ -196,6 +199,9 @@ data class SportsSettings(
     /** A short card when the game being watched scores (same key as the TV app, so it syncs). */
     val goalPopups: Boolean = true,
     val bestChannelFirst: Boolean = true,
+    /** Game Autoplay (same keys as the TV app): only set once someone picks a mode, so it syncs only then. */
+    val gameAutoplayChoice: SportsAutoplayMode? = null,
+    val gameAutoplayChecks: Int = SportsAutoplay.DEFAULT_CHECKS,
     val remindMyTeams: Boolean = true,
     /** Minutes before the start (0 = at the start). */
     val remindMinutes: Int = 15,
@@ -231,6 +237,9 @@ data class SportsSettings(
     val autoCheckChannels: Boolean = false,
     val checkChannelsDuringPlayback: Boolean = false,
 ) {
+    /** What tapping a live game does: open its page until a mode is picked. */
+    val gameAutoplay: SportsAutoplayMode get() = gameAutoplayChoice ?: SportsAutoplayMode.OFF
+
     fun toJson(): String = JSONObject()
         .put("showInSidebar", showInSidebar)
         .put("region", region)
@@ -239,6 +248,8 @@ data class SportsSettings(
         .put("scoreOnInfoBar", scoreOnInfoBar)
         .put("goalPopups", goalPopups)
         .put("bestChannelFirst", bestChannelFirst)
+        .apply { gameAutoplayChoice?.let { put("gameAutoplay", it.name) } }
+        .put("gameAutoplayChecks", gameAutoplayChecks)
         .put("remindMyTeams", remindMyTeams)
         .put("remindMinutes", remindMinutes)
         .put("autoSwitch", autoSwitch)
@@ -274,6 +285,8 @@ data class SportsSettings(
                     scoreOnInfoBar = o.optBoolean("scoreOnInfoBar", d.scoreOnInfoBar),
                     goalPopups = o.optBoolean("goalPopups", d.goalPopups),
                     bestChannelFirst = o.optBoolean("bestChannelFirst", d.bestChannelFirst),
+                    gameAutoplayChoice = SportsAutoplayMode.entries.firstOrNull { it.name == o.optString("gameAutoplay") },
+                    gameAutoplayChecks = SportsAutoplay.checkCount(o.optInt("gameAutoplayChecks", d.gameAutoplayChecks)),
                     remindMyTeams = o.optBoolean("remindMyTeams", d.remindMyTeams),
                     remindMinutes = o.optInt("remindMinutes", d.remindMinutes),
                     autoSwitch = o.optBoolean("autoSwitch", d.autoSwitch),

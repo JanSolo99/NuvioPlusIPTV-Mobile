@@ -7,6 +7,7 @@ import com.nuvio.app.features.debrid.LocalDebridAvailabilityService
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.pluginContentId
 import com.nuvio.app.features.servers.ServerStreamSource
+import com.nuvio.app.features.usenet.UsenetStreamSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -48,17 +49,21 @@ internal class StreamSearchTargets(
     val streamAddons: List<InstalledStreamAddonTarget>,
     val serverSources: List<ServerStreamSource>,
     val pluginProviderGroups: List<PluginProviderGroup>,
+    /** The built-in Usenet search, when it is set up and can search this title. */
+    val usenetSource: UsenetStreamSource? = null,
     /** The debrid account streams are checked with, as the checked streams are kept with the search. */
     val debridConfiguration: String = LocalDebridAvailabilityService.cacheCheckConfiguration(),
 ) {
     val totalTasks: Int
-        get() = streamAddons.size + serverSources.size + pluginProviderGroups.sumOf { it.scrapers.size }
+        get() = streamAddons.size + serverSources.size + pluginProviderGroups.sumOf { it.scrapers.size } +
+            (if (usenetSource != null) 1 else 0)
 
     /** Changes whenever the queried sources or the debrid account change, so a search for an older setup is not reused. */
     val sourceConfiguration: String
         get() = buildList {
             streamAddons.forEach { add("addon:${it.addonId}") }
             serverSources.forEach { add("server:${it.addonId}") }
+            usenetSource?.let { add("usenet:${it.configurationKey}") }
             pluginProviderGroups.forEach { group ->
                 add("plugin:${group.addonId}:${group.scrapers.joinToString(",") { it.id }}")
             }
@@ -279,14 +284,22 @@ private fun StreamLoadCompletion.reused(): StreamLoadCompletion = when (this) {
 private fun StreamSearchTargets.onlyFailed(failed: List<StreamLoadCompletion>): StreamSearchTargets {
     val addons = failed.filterIsInstance<StreamLoadCompletion.Addon>().mapTo(HashSet()) { it.group.addonId }
     val plugins = failed.filterIsInstance<StreamLoadCompletion.PluginScraper>()
-    return StreamSearchTargets(type, videoId, season, episode,
-        streamAddons.filter { it.addonId in addons }, serverSources.filter { it.addonId in addons },
-        pluginProviderGroups.mapNotNull { group ->
+    return StreamSearchTargets(
+        type = type,
+        videoId = videoId,
+        season = season,
+        episode = episode,
+        streamAddons = streamAddons.filter { it.addonId in addons },
+        serverSources = serverSources.filter { it.addonId in addons },
+        pluginProviderGroups = pluginProviderGroups.mapNotNull { group ->
             val scrapers = group.scrapers.filter { scraper ->
                 plugins.any { it.addonId == group.addonId && (it.scraperId == null || it.scraperId == scraper.id) }
             }
             group.copy(scrapers = scrapers).takeIf { scrapers.isNotEmpty() }
-        }, debridConfiguration)
+        },
+        usenetSource = usenetSource?.takeIf { it.addonId in addons },
+        debridConfiguration = debridConfiguration,
+    )
 }
 
 /** Queries every addon, server and plugin scraper of [targets] in parallel and reports each result. */
@@ -338,6 +351,11 @@ private fun CoroutineScope.launchStreamSearchTasks(
 
     targets.serverSources.forEach { source ->
         launch { onCompletion(StreamLoadCompletion.Addon(source.load())) }
+    }
+
+    targets.usenetSource?.let { source ->
+        // Each update replaces the group; it stays loading until every indexer answered.
+        launch { source.search().collect { group -> onCompletion(StreamLoadCompletion.Addon(group)) } }
     }
 
     targets.pluginProviderGroups.forEach { providerGroup ->

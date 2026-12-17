@@ -9,6 +9,7 @@ import android.os.Bundle;
 public final class VpnAppearance {
     private static final String EXTRA = "com.nuvio.vpn.APPEARANCE";
     private final Bundle values = new Bundle();
+    private static volatile Bundle last;
 
     public VpnAppearance(boolean television) { values.putBoolean("tv", television); }
 
@@ -39,6 +40,9 @@ public final class VpnAppearance {
                 == Configuration.UI_MODE_TYPE_TELEVISION;
         VpnAppearance appearance = new VpnAppearance(tv);
         Bundle stored = intent.getBundleExtra(EXTRA);
+        // Opened from a file manager there's no theme in the intent: use the one the app last sent.
+        if (stored != null) last = new Bundle(stored);
+        else stored = last;
         if (stored != null) appearance.values.putAll(stored);
         return appearance;
     }

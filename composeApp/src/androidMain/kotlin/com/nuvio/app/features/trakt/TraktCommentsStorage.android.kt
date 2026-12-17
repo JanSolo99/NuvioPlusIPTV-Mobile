@@ -17,7 +17,7 @@ internal actual object TraktCommentsStorage {
     private var preferences: SharedPreferences? = null
 
     fun initialize(context: Context) {
-        preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        preferences = com.nuvio.app.features.sharing.SharingPreferences("native:nuvio_trakt_comments", context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE))
     }
 
     actual fun loadEnabled(): Boolean? {

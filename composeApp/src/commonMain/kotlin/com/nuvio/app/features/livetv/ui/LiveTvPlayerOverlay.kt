@@ -5,6 +5,7 @@ import com.nuvio.app.features.livetv.sports.GameState
 import com.nuvio.app.features.livetv.sports.SportsEvent
 import com.nuvio.app.features.livetv.sports.TeamInfo
 import com.nuvio.app.features.livetv.sports.SportsCatalog
+import com.nuvio.app.features.livetv.sports.SportsLive
 import com.nuvio.app.features.livetv.sports.Sport
 import nuvio.composeapp.generated.resources.livetv_goal_title
 import nuvio.composeapp.generated.resources.livetv_score_title
@@ -227,6 +228,12 @@ internal fun LiveTvPlayerOverlay(
     // the team's place in the live table when its league has one. Tap: the game panel.
     val sportsEvents by SportsRepository.events.collectAsStateWithLifecycle()
     val watchedGame = remember(backups.eventId, sportsEvents) { backups.eventId?.let { id -> sportsEvents.firstOrNull { it.id == id } } }
+    // No scoring alerts for the game in the player (alerts for other games still come).
+    DisposableEffect(backups.eventId) {
+        val id = backups.eventId
+        SportsLive.watching.value = id
+        onDispose { if (SportsLive.watching.value == id) SportsLive.watching.value = null }
+    }
     var goalNote by remember { mutableStateOf<GoalNote?>(null) }
     var lastScores by remember { mutableStateOf<Pair<String, Map<String, Double>>?>(null) }
     LaunchedEffect(watchedGame?.id, watchedGame?.away?.score, watchedGame?.home?.score) {
@@ -239,6 +246,8 @@ internal fun LiveTvPlayerOverlay(
         if (before == null || before.first != g.id || scores.size != 2) return@LaunchedEffect
         val scorer = g.sides.firstOrNull { (scores[it.team.id] ?: 0.0) > (before.second[it.team.id] ?: Double.MAX_VALUE) } ?: return@LaunchedEffect
         if (!sportsSettings.goalPopups || sportsSettings.hideScores || g.state != GameState.LIVE || !enabled || panelOpen) return@LaunchedEffect
+        // Only sports where a score is an event: in basketball it would pop up every few seconds.
+        if (SportsCatalog.league(g.leagueId)?.sport?.fewScores != true) return@LaunchedEffect
         goalNote = GoalNote(g, scorer.team, null)
         val place = runCatching { SportsRepository.matchCenterStandings(g) }.getOrNull()
             ?.takeIf { it.projected }?.table?.groups?.asSequence()?.flatMap { it.rows }?.firstOrNull { it.id == scorer.team.id }?.pos

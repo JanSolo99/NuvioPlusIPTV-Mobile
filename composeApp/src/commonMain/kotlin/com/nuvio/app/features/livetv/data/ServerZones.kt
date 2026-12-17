@@ -42,7 +42,7 @@ internal object ServerZones {
     /** How much of the provider's guide is read to find its time zone. */
     const val GUIDE_PROBE_BYTES = 64 * 1024
 
-    private val M3U_XTREAM_LINK = Regex("""^(https?://[^/]+)/(?:live/)?([^/]+)/([^/]+)/(\d+)(\.[a-z0-9]+)?(\?.*)?$""", RegexOption.IGNORE_CASE)
+    private val M3U_XTREAM_LINK = Regex("""^(https?://[^?#\s]+?)/(?:live/)?([^/]+)/([^/]+)/(\d+)(\.[a-z0-9]+)?(\?.*)?$""", RegexOption.IGNORE_CASE)
 
     /** Whether a zone can be looked up for this channel: an Xtream login, or an M3U with Xtream-style links. */
     fun canLookUp(channel: LiveChannel, playlist: PlaylistSource?): Boolean =

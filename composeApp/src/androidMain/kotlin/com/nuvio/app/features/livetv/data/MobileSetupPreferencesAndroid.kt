@@ -21,6 +21,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
 
 /** Maps user choices outside Live TV that aren't in upstream's profile-settings payload. */
 internal class MobileSetupPreferencesAndroid(
@@ -144,9 +148,23 @@ internal class MobileSetupPreferencesAndroid(
             val before = prefs.all
             val editor = prefs.edit()
             var changed = false
-            for ((wire, value) in values) {
+            for ((wire, received) in values) {
                 val name = store.local(wire, roster) ?: continue
                 val base = store.base(name) ?: continue
+                val encoded=when(received) {
+                    is PrefValue.Str -> com.nuvio.app.features.sharing.SharingValue.encode(received.value)
+                    is PrefValue.Bool -> com.nuvio.app.features.sharing.SharingValue.encode(received.value)
+                    is PrefValue.Int -> com.nuvio.app.features.sharing.SharingValue.encode(received.value)
+                    else -> continue
+                }
+                val filtered=com.nuvio.app.features.sharing.SharingTransfer.nativeAlias(wire,encoded,before[name]?.let(com.nuvio.app.features.sharing.SharingValue::encode)) ?: continue
+                val raw=filtered.jsonObject.getValue("v")
+                val value=when(filtered.jsonObject.getValue("t").jsonPrimitive.content) {
+                    "str"->PrefValue.Str(raw.jsonPrimitive.content)
+                    "b"->PrefValue.Bool(raw.jsonPrimitive.boolean)
+                    "i"->PrefValue.Int(raw.jsonPrimitive.int)
+                    else->continue
+                }
                 if (wire == MobileSetupSettings.SEEK_WHEN && (value as? PrefValue.Str)?.value !in seekModes) continue
                 if (wire == MobileSetupSettings.SEEK_MB && (value as? PrefValue.Int)?.value !in seekSizes) continue
                 when (store.keys.getValue(base)) {
@@ -239,7 +257,15 @@ internal class MobileSetupPreferencesAndroid(
 
     companion object {
         private var installed: MobileSetupPreferencesAndroid? = null
-        fun onProfileRemoved(slot: Int) { installed?.forgetProfile(slot) }
+        fun onProfileRemoved(slot:Int) {
+            installed?.forgetProfile(slot)
+            com.nuvio.app.features.sharing.SharingPlatform.forgetProfile(slot)
+            if(com.nuvio.app.features.sharing.SharingPolicy.initialized) {
+                val rules=com.nuvio.app.features.sharing.SharingPolicy.current
+                val next=rules.withoutProfile(slot)
+                if(next.encode()!=rules.encode()) com.nuvio.app.features.sharing.SharingPolicy.saveNow(next,rules.revision)
+            }
+        }
         private val seekModes = com.nuvio.app.features.player.thumbs.SeekThumbWhen.entries.map { it.name }
         private val seekSizes = com.nuvio.app.features.player.thumbs.SEEK_THUMB_STORAGE_CHOICES
         private val seekNames = mapOf(

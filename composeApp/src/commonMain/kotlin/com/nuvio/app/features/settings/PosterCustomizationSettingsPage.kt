@@ -806,7 +806,7 @@ private fun PosterToggleRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.settingsSearchRow(title).fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -931,6 +931,7 @@ private fun PosterStyleOptionRow(
         ?: stringResource(Res.string.settings_poster_custom)
 
     Column(
+        modifier = Modifier.settingsSearchRow(title).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(

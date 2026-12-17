@@ -71,6 +71,7 @@ import com.nuvio.app.features.livetv.calendar.CalendarGames
 import com.nuvio.app.features.livetv.calendar.CalendarGuide
 import com.nuvio.app.features.livetv.calendar.CalendarGuideHit
 import com.nuvio.app.features.livetv.calendar.CalendarKind
+import com.nuvio.app.features.livetv.calendar.CalendarTag
 import com.nuvio.app.features.livetv.calendar.CalendarRepository
 import com.nuvio.app.features.livetv.calendar.rememberCalendarEntriesByDay
 import com.nuvio.app.features.livetv.calendar.rememberCalendarUpcomingDays
@@ -100,7 +101,8 @@ import nuvio.composeapp.generated.resources.livetv_calendar_following_empty
 import nuvio.composeapp.generated.resources.livetv_calendar_following_tab
 import nuvio.composeapp.generated.resources.livetv_calendar_hide
 import nuvio.composeapp.generated.resources.livetv_calendar_last
-import nuvio.composeapp.generated.resources.livetv_calendar_list
+import nuvio.composeapp.generated.resources.calendar_view_agenda
+import nuvio.composeapp.generated.resources.calendar_today
 import nuvio.composeapp.generated.resources.livetv_calendar_looking
 import nuvio.composeapp.generated.resources.livetv_calendar_month
 import nuvio.composeapp.generated.resources.livetv_calendar_movies
@@ -160,6 +162,7 @@ internal fun CalendarScreen(
     val state by CalendarRepository.state.collectAsStateWithLifecycle()
     val airing by CalendarRepository.airing.collectAsStateWithLifecycle()
     val follows by CalendarRepository.follows.collectAsStateWithLifecycle()
+    val following by CalendarRepository.following.collectAsStateWithLifecycle()
     val settings by LiveTvPreferences.settings.collectAsStateWithLifecycle()
     val hasChannels by remember {
         LiveTvRepository.displayChannels.map { it.isNotEmpty() }.distinctUntilChanged()
@@ -192,6 +195,7 @@ internal fun CalendarScreen(
 
     val today = SportsDates.dayStart(0)
     val now = LiveTvClock.nowMs()
+    val firstWeekday = remember { com.nuvio.app.core.format.firstDayOfWeek() }
     val pool = remember(everything, filter, settings.calendarHideWatched, guideHits, matches) {
         everything.filter { e ->
             when (filter) {
@@ -247,7 +251,7 @@ internal fun CalendarScreen(
                     .clip(RoundedCornerShape(NuvioTokens.Radius.md)).background(tokens.colors.surfaceCard),
             ) {
                 listOf(
-                    CalView.LIST to stringResource(Res.string.livetv_calendar_list),
+                    CalView.LIST to stringResource(Res.string.calendar_view_agenda),
                     CalView.WEEK to stringResource(Res.string.livetv_calendar_week),
                     CalView.MONTH to stringResource(Res.string.livetv_calendar_month),
                 ).forEach { (v, label) ->
@@ -278,8 +282,9 @@ internal fun CalendarScreen(
                 CalView.LIST -> UpcomingList(pool, today, now, state.loading, open, hold)
                 CalView.WEEK -> {
                     val byDay = rememberCalendarEntriesByDay(pool)
-                    val mondayIndex = WEEKDAYS.indexOf(SportsDates.weekdayLabel(today))
-                    val days = List(7) { SportsDates.dayStart(-mondayIndex + weekOffset * 7 + it) }
+                    // Weeks start on the day they do where you are, like Nuvio's month.
+                    val startIndex = (WEEKDAYS.indexOf(SportsDates.weekdayLabel(today)) - (firstWeekday - 1) + 7) % 7
+                    val days = List(7) { SportsDates.dayStart(-startIndex + weekOffset * 7 + it) }
                     GridHeader(
                         label = SportsDates.shortDayLabel(days.first()) + " " + SportsDates.monthLabel(days.first()) + " – " +
                             SportsDates.shortDayLabel(days.last()) + " " + SportsDates.monthLabel(days.last()),
@@ -297,12 +302,12 @@ internal fun CalendarScreen(
                     val first = SportsDates.localDate(y, m, 1)
                     val nextFirst = SportsDates.localDate(if (m == 12) y + 1 else y, if (m == 12) 1 else m + 1, 1)
                     val count = ((nextFirst - first + DAY_MS / 2) / DAY_MS).toInt()
-                    val lead = WEEKDAYS.indexOf(SportsDates.weekdayLabel(first))
+                    val lead = (WEEKDAYS.indexOf(SportsDates.weekdayLabel(first)) - (firstWeekday - 1) + 7) % 7
                     GridHeader(
                         label = SportsDates.monthLabel(first) + " " + y,
                         onPrev = { monthOffset -= 1 }, onNext = { monthOffset += 1 },
                     )
-                    MonthGrid(lead, count, first, byDay, today, selectedDay) { selectedDay = it }
+                    MonthGrid(lead, count, first, byDay, today, selectedDay, firstWeekday) { selectedDay = it }
                     DayAgenda(byDay[selectedDay].orEmpty(), selectedDay, today, now, open, hold)
                 }
             }
@@ -318,7 +323,7 @@ internal fun CalendarScreen(
                 onHideWatched = { on -> LiveTvPreferences.updateSettings { it.copy(calendarHideWatched = on) } },
                 open = open, hold = hold,
             )
-            CalTab.FOLLOWING -> FollowingTab(follows, state.entries, now, open = { f -> if (f.isAiring || f.id.startsWith("tvmaze:")) menuFor = profile to followAsEntry(f) else onOpenTitle(f.type, f.id, f.name) }, onHold = { f ->
+            CalTab.FOLLOWING -> FollowingTab(following, state.entries, now, open = { f -> if (f.isAiring || f.id.startsWith("tvmaze:")) menuFor = profile to followAsEntry(f) else onOpenTitle(f.type, f.id, f.name) }, onHold = { f ->
                 menuFor = profile to followAsEntry(f)
             })
         }
@@ -346,22 +351,51 @@ private fun UpcomingList(
     entries: List<CalendarEntry>, today: Long, now: Long, loading: Boolean,
     open: (CalendarEntry) -> Unit, hold: (CalendarEntry) -> Unit,
 ) {
-    val tokens = MaterialTheme.nuvio
     val days = rememberCalendarUpcomingDays(entries, today)
     val listState = rememberLazyListState()
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = NuvioTokens.Space.s16, end = NuvioTokens.Space.s16, bottom = nuvioSafeBottomPadding(NuvioTokens.Space.s16)),
-        verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
     ) {
         if (days.isEmpty() && !loading) {
             item { EmptyNote(stringResource(Res.string.livetv_calendar_empty)) }
         }
         days.forEach { (day, list) ->
-            item(key = "d$day") { DayHeader(day, today) }
-            items(list.size, key = { "e" + list[it].key }) { i -> CalendarRow(list[i], open, hold) }
+            item(key = "d$day") { AgendaDay(day, list, today, open, hold) }
         }
+    }
+}
+
+/**
+ * One day of the agenda (Nuvio's Calendar layout): the date down the left (weekday, day, month;
+ * today in the accent colour, past days faded) and that day's episodes, movies and games.
+ */
+@Composable
+private fun AgendaDay(day: Long, list: List<CalendarEntry>, today: Long, open: (CalendarEntry) -> Unit, hold: (CalendarEntry) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        DateBadge(day, today, Modifier.width(52.dp).padding(top = 4.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            list.forEach { e -> CalendarRow(e, open, hold) }
+        }
+    }
+}
+
+@Composable
+private fun DateBadge(day: Long, today: Long, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.nuvio.colors
+    val isToday = day == today
+    val weekday = if (isToday) stringResource(Res.string.calendar_today) else SportsDates.weekdayLabel(day)
+    Column(modifier = modifier.alpha(if (day < today) 0.55f else 1f), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(weekday.uppercase(), style = MaterialTheme.typography.labelMedium, color = if (isToday) colors.accent else colors.textMuted, maxLines = 1)
+        Text(
+            CivilTime.at(day, LiveTvTimeZones.SYSTEM).day.toString(), style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Bold, color = if (isToday) colors.accent else colors.textPrimary, maxLines = 1,
+        )
+        Text(SportsDates.monthLabel(day).uppercase(), style = MaterialTheme.typography.labelMedium, color = colors.textMuted, maxLines = 1)
     }
 }
 
@@ -414,23 +448,29 @@ private fun DayStrip(days: List<Long>, byDay: Map<Long, List<CalendarEntry>>, to
 }
 
 @Composable
-private fun MonthGrid(lead: Int, count: Int, first: Long, byDay: Map<Long, List<CalendarEntry>>, today: Long, selected: Long, onPick: (Long) -> Unit) {
+private fun MonthGrid(
+    lead: Int, count: Int, first: Long, byDay: Map<Long, List<CalendarEntry>>, today: Long, selected: Long,
+    firstWeekday: Int, onPick: (Long) -> Unit,
+) {
     val tokens = MaterialTheme.nuvio
     val cells = lead + count
     val rows = (cells + 6) / 7
     val ty = CivilTime.at(first, LiveTvTimeZones.SYSTEM)
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = NuvioTokens.Space.s12), verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s4)) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            WEEKDAYS.forEach { Text(it.take(1), style = MaterialTheme.typography.labelSmall, color = tokens.colors.textMuted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) }
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = NuvioTokens.Space.s12), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(7) { i ->
+                Text(WEEKDAYS[(firstWeekday - 1 + i) % 7], style = MaterialTheme.typography.labelMedium, color = tokens.colors.textMuted,
+                    textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.weight(1f))
+            }
         }
         for (r in 0 until rows) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s4)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (c in 0 until 7) {
                     val n = r * 7 + c - lead + 1
                     Box(modifier = Modifier.weight(1f)) {
                         if (n in 1..count) {
                             val d = SportsDates.localDate(ty.year, ty.month, n)
-                            DayCell(d, byDay[d].orEmpty(), today, selected, onPick, label = n.toString())
+                            DayCell(d, byDay[d].orEmpty(), today, selected, onPick, label = n.toString(), tall = true)
                         }
                     }
                 }
@@ -439,25 +479,47 @@ private fun MonthGrid(lead: Int, count: Int, first: Long, byDay: Map<Long, List<
     }
 }
 
+/**
+ * A day (Nuvio's Calendar look): the first release's picture filling the cell, the day in the
+ * corner (today in an accent pill), and "+2" for more that day.
+ */
 @Composable
-private fun DayCell(day: Long, list: List<CalendarEntry>, today: Long, selected: Long, onPick: (Long) -> Unit, label: String? = null) {
-    val tokens = MaterialTheme.nuvio
+private fun DayCell(day: Long, list: List<CalendarEntry>, today: Long, selected: Long, onPick: (Long) -> Unit, label: String? = null, tall: Boolean = false) {
+    val colors = MaterialTheme.nuvio.colors
     val t = CivilTime.at(day, LiveTvTimeZones.SYSTEM)
-    Column(
-        modifier = Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(NuvioTokens.Radius.sm))
-            .background(tokens.colors.surfaceCard)
-            .then(if (day == selected) Modifier.border(1.5.dp, tokens.colors.accent, RoundedCornerShape(NuvioTokens.Radius.sm)) else Modifier)
-            .clickable { onPick(day) }.padding(top = NuvioTokens.Space.s4),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    val shape = RoundedCornerShape(10.dp)
+    val top = list.firstOrNull { it.kind != CalendarKind.GAME } ?: list.firstOrNull()
+    val art = top?.let { e -> if (e.kind == CalendarKind.GAME) e.poster else (if (e.spoiler) null else e.poster) ?: e.background ?: e.poster }
+    Box(
+        modifier = Modifier.fillMaxWidth()
+            .then(if (tall) Modifier.aspectRatio(0.72f) else Modifier.height(52.dp))
+            .clip(shape)
+            .background(colors.surfaceCard)
+            .then(if (day == selected) Modifier.border(2.dp, colors.accent, shape) else Modifier)
+            .clickable { onPick(day) },
     ) {
+        if (art != null) {
+            AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.65f), 0.55f to Color.Transparent)))
+        }
+        val isToday = day == today
         Text(
-            label ?: t.day.toString(), style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (day == today) FontWeight.Bold else FontWeight.Normal,
-            color = if (day == today) tokens.colors.accent else tokens.colors.textPrimary,
+            text = label ?: t.day.toString(),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (isToday) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (isToday) colors.onAccent else colors.textPrimary,
+            modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
+                .then(if (isToday) Modifier.clip(RoundedCornerShape(50)).background(colors.accent) else Modifier)
+                .padding(horizontal = if (isToday) 5.dp else 2.dp),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(top = 3.dp)) {
-            if (list.any { it.kind == CalendarKind.EPISODE }) Dot(Color(0xFF6F9BE0))
-            if (list.any { it.kind == CalendarKind.MOVIE }) Dot(Color(0xFFE5B84B))
+        if (list.size > 1) {
+            Text(
+                text = "+${list.size - 1}",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).clip(RoundedCornerShape(6.dp))
+                    .background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 4.dp),
+            )
         }
     }
 }
@@ -532,24 +594,21 @@ private fun RecentTab(
             }
         }
         if (entries.isEmpty()) item { EmptyNote(stringResource(Res.string.livetv_calendar_recent_empty)) }
-        var lastDay = -1L
-        entries.forEachIndexed { i, e ->
-            if (e.dayMs != lastDay) {
-                lastDay = e.dayMs
-                item(key = "rd${e.dayMs}") { DayHeader(e.dayMs, today) }
-            }
-            item(key = "re${e.key}") { CalendarRow(e, open, hold) }
-        }
+        // Newest day first, laid out like the agenda.
+        val byDay = entries.groupBy { it.dayMs }.toList()
+        byDay.forEach { (day, list) -> item(key = "rd$day") { AgendaDay(day, list, today, open, hold) } }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FollowingTab(
-    follows: List<CalendarFollow>, entries: List<CalendarEntry>, now: Long,
+    following: List<com.nuvio.app.features.livetv.calendar.CalendarFollowing>, entries: List<CalendarEntry>, now: Long,
     open: (CalendarFollow) -> Unit, onHold: (CalendarFollow) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
+    val follows = following.map { it.follow }
+    val whyOf = following.associate { it.follow.id to it.why }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = follows.firstOrNull { it.id == selectedId } ?: follows.firstOrNull()
     Column(modifier = Modifier.fillMaxSize()) {
@@ -574,6 +633,13 @@ private fun FollowingTab(
                                     .combinedClickable(onClick = { selectedId = f.id }, onLongClick = { onHold(f) }),
                             ) {
                                 (f.poster ?: f.background)?.let { AsyncImage(model = it, contentDescription = f.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                                // Followed for you: why ("Watching", "Library", "Your lists"); a bell otherwise.
+                                Text(
+                                    whyOf[f.id] ?: "🔔",
+                                    style = MaterialTheme.typography.labelSmall, color = Color.White,
+                                    modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
+                                        .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
                             }
                         }
                     }
@@ -692,7 +758,16 @@ private fun CalendarRow(e: CalendarEntry, onClick: (CalendarEntry) -> Unit, onHo
                 }
                 Text(onTv, style = MaterialTheme.typography.labelSmall, color = tokens.colors.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            val tags = e.tags.joinToString(" · ") { it.label }
+            // Premieres get Nuvio's own badge (as in Continue Watching); the other tags stay as text.
+            e.tags.firstOrNull { it == CalendarTag.SERIES_PREMIERE || it == CalendarTag.SEASON_PREMIERE }?.let { p ->
+                Text(
+                    p.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = Color.White,
+                    modifier = Modifier.padding(vertical = 2.dp).clip(RoundedCornerShape(4.dp))
+                        .background(if (p == CalendarTag.SERIES_PREMIERE) com.nuvio.app.features.home.components.ContinueWatchingPremiereBadgeColor else com.nuvio.app.features.home.components.ContinueWatchingNewSeasonBadgeColor)
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                )
+            }
+            val tags = e.tags.filter { it != CalendarTag.SERIES_PREMIERE && it != CalendarTag.SEASON_PREMIERE }.joinToString(" · ") { it.label }
             val bottom = listOf(whenLine, tags).filter { it.isNotBlank() }.joinToString("  ·  ")
             if (bottom.isNotBlank()) {
                 Text(bottom, style = MaterialTheme.typography.labelSmall, color = tokens.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)

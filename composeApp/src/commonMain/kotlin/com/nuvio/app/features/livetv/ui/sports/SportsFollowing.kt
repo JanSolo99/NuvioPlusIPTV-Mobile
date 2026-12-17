@@ -110,6 +110,8 @@ import nuvio.composeapp.generated.resources.livetv_sports_channels_from
 import nuvio.composeapp.generated.resources.livetv_sports_clear_fixes
 import nuvio.composeapp.generated.resources.livetv_sports_clear_fixes_description
 import kotlinx.coroutines.flow.collect
+import nuvio.composeapp.generated.resources.livetv_sports_nothing_followed
+import nuvio.composeapp.generated.resources.livetv_sports_pick_teams
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -326,7 +328,7 @@ private enum class NameAction { Follow, Exclude }
 
 /** Everything you follow, in My Sports' order (drag to arrange), with unfollow, plus a name to add. */
 @Composable
-internal fun SportsFollowingTab(follows: SportsFollows, settings: SportsSettings, actions: SportsActions) {
+internal fun SportsFollowingTab(follows: SportsFollows, actions: SportsActions, onPickTeams: () -> Unit) {
     val tokens = MaterialTheme.nuvio
     val repo = SportsRepository
     val scheduledLeagues by repo.scheduledGuideLeagues.collectAsStateWithLifecycle()
@@ -343,7 +345,6 @@ internal fun SportsFollowingTab(follows: SportsFollows, settings: SportsSettings
     }
     var nameAction by rememberSaveable { mutableStateOf<NameAction?>(null) }
     var pickingLeague by remember { mutableStateOf<League?>(null) }
-    LaunchedEffect(Unit) { if (!follows.setUp) repo.markSetUp() }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -352,12 +353,15 @@ internal fun SportsFollowingTab(follows: SportsFollows, settings: SportsSettings
     ) {
         item(key = "add") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8), modifier = Modifier.padding(vertical = NuvioTokens.Space.s4)) {
+                Chip(label = stringResource(Res.string.livetv_sports_pick_teams), selected = false, onClick = onPickTeams)
                 Chip(label = stringResource(Res.string.livetv_sports_add_name), selected = false, onClick = { nameAction = NameAction.Follow })
                 Chip(label = stringResource(Res.string.livetv_sports_exclude_title), selected = false, onClick = { nameAction = NameAction.Exclude })
             }
         }
         if (keys.isEmpty() && follows.excludedGuideTitles.isEmpty()) {
-            item(key = "empty") { Text("Follow teams, leagues and names from Search; their games then show under My Sports.", style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textMuted) }
+            item(key = "empty") {
+                Text(stringResource(Res.string.livetv_sports_nothing_followed), style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textMuted)
+            }
         }
         items(keys, key = { it }) { key ->
             ReorderableItem(reorderState, key = key) {

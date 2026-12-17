@@ -1,91 +1,93 @@
 # Nuvio + IPTV Mobile
 
-## Highlights
-- **Cast to TV:** a Cast button at the top of the player sends what you're watching to a Chromecast, Google TV or smart TV on your Wi-Fi, and to a Fire TV running a receiver app such as AirScreen or BubbleUPnP. The phone becomes the remote (play, pause, seek) and lets go of the stream while the TV plays, so providers that allow one connection still work. Downloads, torrents and sources that need special headers are passed through the phone. Live channels go to Chromecast in a format it can play. **Stop casting** carries on playing on the phone from the same spot
-- **On Demand Tidy View:** one switch in On Demand Options turns your movies and series into a Nuvio-style page: Trending, Popular and Top Rated rows, every title sorted into Genres, and a Directors collection. Long-press a genre or director to hide it
-- **Downloads:** save your provider's movies and episodes to the phone or a folder you choose and watch them offline. You see the file size first. Download from the ⋯ menu next to Play on a movie or series page, from a poster on Home, or by long-pressing a source (debrid sources included), and add a **Downloaded** row to Home
-- **Pause and rewind live TV:** pause a channel and pick up where you left off, rewind to when you tuned in, and keep catch-up on the phone while it plays (Settings › Live TV › Watching, Off by default)
-- **Skip commercials in recordings (BETA):** the phone can find the ad breaks in recordings made on it and show a **Skip commercial** button, or skip them for you
-- **Live game panel:** while watching a live game, the player's **Game** button shows the live table, events, stats and line-ups. You can also turn on a goal pop-up
-- **Channels from add-ons:** add an add-on's channel list (like Pengu Play or CNCVerse Bridge) as a Live TV playlist. Add-ons that have their own guide bring it with them
-- **Group duplicate channels:** the same channel from several playlists shows as one row, and the other copies become its backups
+## Cast to TV
 
-## Live TV
-- **Channel filters** from the guide's filter button: filter by language or hide channels with no listings. A small tag shows while a filter is on, and your choice is kept and synced with your TVs
-- **Audio sync per channel** from the player's Audio › Audio delay, remembered for each channel
-- **Live TV subtitles:** size and position for Live TV, and closed captions turned on automatically when a channel has them
-- **Rename a playlist** by long-pressing its heading in the guide
-- **Change a channel's number** and **copy a channel to another group** from its long-press menu
-- **Check alternatives** in the guide tests a channel's other copies to see which ones work
-- A channel that keeps freezing reloads once, then switches to a backup copy of the same channel
-- **Adaptive Live TV Buffer** (opt-in): builds up more video ahead and eases off gently when it runs low
-- **Catch-up format** for each playlist: Automatic, Always HLS or Always TS
-- Add a guide from a file on your phone (.xml or .xml.gz)
-- Backups & Game Channels is now **Channel Order**, with preferred groups added. Sports uses the same order
-- Tablets get more Multiview layouts, and you can expand one pane and go back to all of them
-- VPN: a new **Allow LAN access** switch for local add-ons and devices, playlist and guide updates now go through the VPN as well, and more older OpenVPN profiles can be imported
+Use the Cast button in the player to send video to Chromecast or a compatible DLNA receiver. On Chromecast you can switch audio on supported movies and select available captions. Audio changes reload the movie at the current position. The player shows when the phone is converting the stream.
 
-## TV Guide
-- Guide search has a new **Shows in the guide** list with every airing of a show (past, on now and coming up)
-- On catch-up channels you can replay past times even when nothing is listed, an hour at a time
-- Better guide matching: names with a frame rate ("BBC One FHD 50FPS"), names in tiny letters or with emoji in front, and matches kept within the right country. If a channel's logo is broken, its other logo is shown
+## Hotfix 2
 
-## Recordings
-- **Recordings row on Home:** add your finished recordings as a Home row
-- **Keyword recording:** record every upcoming show on a channel whose title contains a word or phrase, like "college football" on ESPN
-- **Rename** a finished recording from its long-press menu
-- **Recording optimization** (Off by default): shrinks finished recordings to HEVC to save space
-- **Keep forever**, **Delete recordings after** a number of days, and **Move** recordings to another place
-- **Save to any folder:** record to external storage or a folder you choose
-- **Save for offline:** download a recording from your network folder to the phone
-- Recordings are grouped into a folder per show, including ones with an extra part in the title ("South Park - City Endings"), and missing descriptions are filled in
+### Fixed
+- The app no longer crashes on open with very big playlists while it matches the guide
+- Live TV and Sports use much less memory with big playlists
 
-## Sports
-- **Channel checks:** Sports can check a game's channels, put working ones first, and show quality badges (4K/FHD/HD/SD, plus 50/60 fps). **Recheck** tries again on the ones that failed
-- A game's channel list is now compact rows with quality badges and the playlist name on each row
-- **Find Channels** (Fix channel › Find Channels) searches your playlist and guide for one game
-- **Watch live channel** after a game is marked Final, for when the broadcast runs into overtime
-- **Players:** team rosters and player profiles, plus the top players of each game
-- Possession icons and a clock in Sports
-- For each league, choose scheduled events, TV guide listings or both, and hide guide titles you don't want, like radio shows
-- An event listed under different names now shows as one card
-- Game info now shows on add-on streams and on channels with no guide
+---
 
-## On Demand
-- **On Demand Options:** play straight from your provider or choose from all sources, and choose where On Demand search looks (your addons, Live TV channels, your provider)
-- **Artwork:** choose TMDB, your addons or your provider's own pictures
-- **Shuffle** sort
-- Optional clean-up of movie and series group names, using your Channel Name Cleanup words
-- Adult titles stay in a PIN-locked Adult folder in Tidy View. Entering the PIN once unlocks adult content on the whole On Demand page
+## From the last hotfix
 
-## Calendar
-- Calendar now finds your shows' airings in the guide, and movies can be followed with the bell too
-- Plan a recording or reminder before a show is in your guide, and it's set up once it's listed
-- **Your Country** for Airing Today and movie release dates
+### Fixed
+- Favorites and your own groups follow Name/Number sort again. If you rearrange one by hand, that list keeps your order
+- Channels that use newer Kodi DRM lines now also play in playlists you added before the last update
+- Multiview opened from the player while watching a game's add-on stream keeps that stream in the first pane, instead of stopping and leaving the panes empty
+- Home no longer loses its rows (leaving only Continue Watching) when your synced settings arrive after the app opens
+- Opening the app while a movie or episode is playing no longer makes the video stall
+- Finished recordings no longer show as failed the next time the app starts, and a recording deleted while it's recording stays deleted
+- Channels you matched by hand to a playlist's built-in guide keep that guide on your other devices after syncing, instead of showing a blank guide
 
-## Settings and sync
-- **Watch Stats** (Settings › Account, off by default): see what you've watched today, this week and in total, for each profile
-- Setup Sync now restores your settings and seek previews on a new phone, while choices that depend on the device (Include 4K, buffer and cache sizes, brightness) stay on each phone
-- **Adaptive Movie & Episode Buffer (Experimental)** for movies and episodes
-- Start-Up Reports can be shared as a text file, so they're easy to attach on Discord
+### Also new
+- **Sort by name (A–Z):** long-press Favorites or one of your own groups to put it in A–Z order
+- **Remove from Home:** long-press an On Demand card on Home to remove it, or remove it from Continue Watching
+- Uses less memory and starts up smoother
 
-## Faster and lighter
-- Lower memory use for subtitles on phones with little memory
-- On big playlists, automatic guide matching no longer reads the whole guide at once
+---
 
-## Fixed
-- A Live TV channel that was still connecting no longer starts playing after you've switched to another one
-- Playback keeps its place when the player retries another format or the VPN reconnects
-- Some providers' broken HLS streams now play
-- HD channels with the wrong picture shape are shown correctly
-- Stalker portals with huge channel lists load in full
-- Recordings of some HLS channels are saved as video instead of an empty file
-- Catch-up no longer gets stuck on the slower link kind after one failed replay
-- Channels no longer get another country's guide (like AT TV1 getting Bulgaria's TV1)
-- Changing Sports settings on the phone no longer resets Sports settings that only the TV has
+## Everything from the last release
+
+### Highlights
+- **Now on iPhone and iPad:** Corey has brought Nuvio + IPTV Mobile to iOS, and his latest build is up to date with this release. It uses the same Nuvio account sync, so your setup comes with you. Get it from [Corey's latest release](https://github.com/CoreyHayward/NuvioPlusIPTV-IOS/releases/latest)
+- **Profiles & Sync:** profiles, sync and backups now live on one page in Settings. You can also choose, setting by setting, what's shared between profiles and what syncs to your other devices, and copy only some settings to another profile. Live TV keeps one **Sync & backups** row that opens it
+- **One Calendar:** Nuvio Mobile's new Calendar (Agenda and Month, with landscape and tablet layouts) with everything from ours built in: games, shows in your guide, recordings and reminders
+- **Backup Channels for series recordings:** when catch-up fails for a series episode, it's saved from the same channel in another playlist instead. Copies are found automatically, and **Backup Channels** in the series menu lets you untick any or turn it off
+- **Game Autoplay** (Settings › Live TV › Sports): tap a game and it starts playing right away, with an option to check the streams first
+- **Network folder Home and Away addresses:** add a second address (like Tailscale) for when you're away from home
+- **Search Settings** now finds Live TV settings too and jumps straight to them
+
+### Live TV
+- **Recently watched:** remove one channel, or long-press the group to clear it
+- **Assign EPG** shows each guide's channel IDs and marks the one in use
+- A **24-hour clock** switch under Channel display
+- Backups now find copies of a channel even when playlists space its name differently ("itv1" and "itv 1")
+- Playlists that use newer Kodi DRM lines now play
+
+### Recordings and downloads
+- Your place in a recording, its watched tick and the minutes left are remembered and synced across your phones and TVs
+- Downloads are shared by every profile on the phone, like on the TV. Hidden and PIN-locked playlists stay hidden on each profile
+
+### Sports
+- Follow all of a sport's leagues at once, follow a whole league from Pick your teams, and turn every found league on or off in Edit League List
+- A live game with no channel yet is looked for right away and plays once it's found
+- Finding games in your guide is much faster
+- No alerts for the game you're watching, and goal pop-ups only for low-scoring sports
+- Fight weight classes show in full on the game page
+- Added the CONCACAF W Championship
+
+### Settings
+- Each profile keeps its own menu and tab choices, like on the TV
+- Crash reports can be shared as a file, so they're easy to attach on Discord
+
+### From Nuvio Mobile 1.1.0-beta.6
+- Nuvio's new episode Calendar with alerts, now merged with ours
+- Premieres of series in your library show in Continue Watching
+- Drag to reorder your add-ons
+- Many player, subtitle and translation fixes from the Nuvio team
+
+### Fixed
+- The app no longer closes when opening the Library in French
+- Xtream servers with a folder in their address (like http://host/iptv) now work
+- Sports scores load with the app's VPN on, and in countries where they failed with "HTTP 403"
+- Add-on channel lists keep working when the add-on changes its address, instead of failing until removed and re-added
+- Long add-on channel lists in settings can be scrolled to the end
+- A half-finished guide file from your provider no longer wipes your guide
+- Sports leagues no longer disappear when the league list fails to load
+- Sports channel checks give timed-out streams longer on Recheck
+- Network folder recordings no longer stop after a daily time limit on newer Android versions
+- Favorite channels stay when their group is hidden, and channel moves made on the TV show up on the phone
+- Hiding or removing a copied channel no longer removes its other copies
+- Sync never wipes groups or favorites when a list is missing, and the first sync on a new phone combines both sides. A backup is made automatically before a risky sync
+- VPN: the OpenVPN status recovers by itself, the full-app WireGuard VPN can no longer crash the app, and profiles can be imported with your own file manager
+- HDR channels no longer look dark in Multiview
+- When a channel stops sending during a pause, it plays to the end of what was saved, then goes back to live with a message
 
 ## Special thanks
 - [@ghbarker](https://github.com/ghbarker) (bArKEr)
+- [@CoreyHayward](https://github.com/CoreyHayward) (Corey), for the iPhone and iPad version
 - Our Discord mods, for keeping the server running and helping everyone out
-- Pengu, for helping get Pengu Play's Live TV channels and guide working well with Nuvio + IPTV
-- HypoLuxa for suggesting commercial skipping, and [Comskip](https://github.com/erikkaashoek/Comskip) for the detector behind it

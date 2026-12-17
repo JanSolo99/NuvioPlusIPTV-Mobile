@@ -5,6 +5,7 @@ internal actual object LiveTvFiles {
     actual fun exists(dir: String, name: String): Boolean = false
     actual fun lastModified(dir: String, name: String): Long = 0L
     actual fun size(dir: String, name: String): Long = 0L
+    actual fun contentStamp(dir: String, name: String): String = "missing"
     actual fun delete(dir: String, name: String) {}
     actual fun list(dir: String): List<String> = emptyList()
     actual fun replace(dir: String, from: String, to: String): Boolean = false

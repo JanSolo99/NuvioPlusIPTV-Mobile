@@ -96,7 +96,7 @@ internal suspend fun boundedSportsProbeCheck(
 ): SportsProbeResult {
     var prepared = false
     return withTimeoutOrNull(timeoutMs) { check { prepared = true } }
-        ?: if (prepared) verified() ?: sportsProbeResult(SportsProbeStatus.UNVERIFIED, "Timed out")
+        ?: if (prepared) verified() ?: sportsProbeResult(SportsProbeStatus.UNVERIFIED, SPORTS_PROBE_TIMED_OUT)
         else sportsProbeResult(SportsProbeStatus.DEFERRED, "VPN or provider")
 }
 
@@ -260,7 +260,7 @@ internal suspend fun probeSportsMediaSource(
                     }
                     @Suppress("UNREACHABLE_CODE") sportsProbeResult(SportsProbeStatus.UNVERIFIED)
                 } ?: completed() ?: budget.failure.get()?.let(::sportsProbeFailure)
-                    ?: sportsProbeResult(SportsProbeStatus.UNVERIFIED, "Timed out")
+                    ?: sportsProbeResult(SportsProbeStatus.UNVERIFIED, SPORTS_PROBE_TIMED_OUT)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

@@ -194,4 +194,6 @@
     <string name="livetv_calendar_phone_plans_waiting">வழிகாட்டிக்குக் காத்திருக்கிறது</string>
     <string name="livetv_calendar_phone_plans_write_failed">பணியைச் சேமிக்க முடியவில்லை; திட்டம் வைக்கப்பட்டது</string>
     <string name="livetv_playlist_rename_error">இந்த பிளேலிஸ்ட்டை மறுபெயரிட முடியவில்லை. மீண்டும் முயலவும்.</string>
+    <string name="streams_notice_addons_retrying">ஆட்-ஆன்கள் பதிலளிக்கவில்லை, எனவே On Demand மட்டும் காட்டப்படுகிறது. மீண்டும் முயல்கிறது…</string>
+    <string name="streams_notice_addons_failed">ஆட்-ஆன்கள் பதிலளிக்கவில்லை, எனவே On Demand மட்டும் காட்டப்படுகிறது. மீண்டும் முயல புதுப்பி என்பதை அழுத்தவும்.</string>
 </resources>

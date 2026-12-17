@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">הערוץ הפסיק לשלוח וידאו, ולכן חזרנו לשידור החי.</string>
+    <string name="livetv_auto_backups">גיבויים אוטומטיים</string>
+    <string name="livetv_auto_backups_description">נשמרו לפני סנכרון שעלול להסיר משהו · האחרון %1$s</string>
+    <string name="livetv_auto_backups_subtitle">הסנכרון שומר גיבוי לפני שינוי שעלול להסיר קבוצות או מועדפים. נשמרים 3 האחרונים. בחרו אחד כדי לשחזר אותו.</string>
+    <string name="livetv_sports_follow_all_sport">לעקוב אחרי כל %1$d הליגות של %2$s</string>
+    <string name="livetv_sports_following_all_sport">עוקבים אחרי כל %1$d הליגות של %2$s</string>
+    <string name="livetv_sports_following_some_sport">עוקבים אחרי %1$d מתוך %2$d ליגות של %3$s: לעקוב אחרי השאר</string>
+    <string name="livetv_sports_leagues_all_on">להפעיל הכול (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">לכבות הכול (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">מחפשים ערוץ למשחק הזה. הוא יתחיל ברגע שיימצא ערוץ.</string>
+    <string name="livetv_recent_clear">ניקוי הנצפים לאחרונה</string>
+    <string name="livetv_recent_cleared">הנצפים לאחרונה נוקו</string>
+    <string name="livetv_recent_remove">הסרה מהנצפים לאחרונה</string>
+</resources>

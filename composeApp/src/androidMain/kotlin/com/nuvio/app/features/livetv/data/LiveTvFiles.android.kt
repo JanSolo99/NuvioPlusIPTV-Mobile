@@ -14,7 +14,6 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -57,7 +56,12 @@ internal actual object LiveTvFiles {
 
     actual fun size(dir: String, name: String): Long = file(dir, name).takeIf { it.isFile }?.length() ?: 0L
 
+    private val contentStamps = DecodedContentStamp { it.parentFile?.name == LiveTvDirs.EPG }
+
+    actual fun contentStamp(dir: String, name: String): String = contentStamps.stamp(file(dir, name))
+
     actual fun delete(dir: String, name: String) {
+        contentStamps.forget(file(dir, name))
         file(dir, name).delete()
     }
 
@@ -67,6 +71,7 @@ internal actual object LiveTvFiles {
         val src = file(dir, from)
         if (!src.isFile) return false
         val dst = file(dir, to)
+        contentStamps.forget(dst)
         dst.delete()
         if (src.renameTo(dst)) return true
         return runCatching { src.copyTo(dst, overwrite = true); src.delete(); true }.getOrDefault(false)
@@ -121,6 +126,7 @@ internal actual object LiveTvFiles {
     ): Boolean = withContext(Dispatchers.IO) {
         val target = file(dir, name)
         val tmp = File(target.parentFile, "$name.tmp")
+        contentStamps.forget(tmp)
         try {
             initializeRefreshVpnProfile()
             val request = Request.Builder()
@@ -158,12 +164,14 @@ internal actual object LiveTvFiles {
                 if (total == 0L) error("Empty response")
             }
             val changed = !target.isFile || !sameDecoded(target, tmp)
+            val stamp = contentStamps.stamp(tmp)
             if (!tmp.renameTo(target)) {
                 tmp.copyTo(target, overwrite = true)
                 tmp.delete()
             }
             // Touch it so "last updated" is now even when the content didn't change.
             target.setLastModified(System.currentTimeMillis())
+            contentStamps.remember(target, stamp)
             changed
         } catch (e: Exception) {
             tmp.delete()
@@ -226,19 +234,7 @@ internal actual object LiveTvFiles {
     }
 
     private fun sameDecoded(a: File, b: File): Boolean = runCatching {
-        fun digest(f: File): ByteArray {
-            val md = MessageDigest.getInstance("SHA-1")
-            open(f).use { s ->
-                val buf = ByteArray(64 * 1024)
-                while (true) {
-                    val n = s.read(buf)
-                    if (n < 0) break
-                    md.update(buf, 0, n)
-                }
-            }
-            return md.digest()
-        }
-        digest(a).contentEquals(digest(b))
+        contentStamps.stamp(a) == contentStamps.stamp(b)
     }.getOrDefault(false)
 
     private fun open(f: File): InputStream {
@@ -249,13 +245,16 @@ internal actual object LiveTvFiles {
     actual fun writeText(dir: String, name: String, text: String): Boolean {
         val target = file(dir, name)
         val tmp = File(target.parentFile, "$name.tmp")
+        contentStamps.forget(tmp)
         GZIPOutputStream(tmp.outputStream().buffered(64 * 1024), 64 * 1024).use { it.write(text.toByteArray()) }
         val changed = !target.isFile || !sameDecoded(target, tmp)
+        val stamp = contentStamps.stamp(tmp)
         if (!tmp.renameTo(target)) {
             tmp.copyTo(target, overwrite = true)
             tmp.delete()
         }
         target.setLastModified(System.currentTimeMillis())
+        contentStamps.remember(target, stamp)
         return changed
     }
 
@@ -263,15 +262,18 @@ internal actual object LiveTvFiles {
         publish: (() -> Unit) -> Unit, producer: suspend ((String) -> Unit) -> Unit): Boolean = withContext(Dispatchers.IO) {
         val target = file(dir, name)
         val tmp = File(target.parentFile, "$name.stalker.tmp")
+        contentStamps.forget(tmp)
         try {
             GZIPOutputStream(tmp.outputStream().buffered(64 * 1024), 64 * 1024).bufferedWriter(Charsets.UTF_8).use { writer ->
                 producer { writer.write(it) }
             }
             val changed = !target.isFile || !sameDecoded(target, tmp)
+            val stamp = contentStamps.stamp(tmp)
             publish {
                 // POSIX rename is an atomic replacement on Android; failures leave the previous snapshot intact.
                 android.system.Os.rename(tmp.absolutePath, target.absolutePath)
                 target.setLastModified(System.currentTimeMillis())
+                contentStamps.remember(target, stamp)
             }
             changed
         } finally { tmp.delete() }

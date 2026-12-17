@@ -86,6 +86,7 @@ internal fun SettingsSliderRow(
 
     Column(
         modifier = Modifier
+            .settingsSearchRow(title)
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding, vertical = 10.dp)
             .alpha(if (enabled) 1f else 0.55f),

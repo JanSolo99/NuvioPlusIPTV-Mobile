@@ -1,6 +1,10 @@
 package com.nuvio.app.features.livetv.calendar
 
+import com.nuvio.app.features.calendar.isPausedOrDropped
 import com.nuvio.app.features.library.LibraryRepository
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
+import com.nuvio.app.features.calendar.CalendarRepository as NuvioCalendar
 import com.nuvio.app.features.livetv.data.LiveTvPreferences
 import com.nuvio.app.features.livetv.model.LiveTvClock
 import com.nuvio.app.features.livetv.model.LiveTvSettings
@@ -68,6 +72,22 @@ internal object CalendarRepository {
     val hidden: StateFlow<List<CalendarHidden>> = _hidden.asStateFlow()
     private val _airing = MutableStateFlow(AiringToday())
     val airing: StateFlow<AiringToday> = _airing.asStateFlow()
+
+    /** Shows on the Calendar without a bell (followed for you), as of the last look. */
+    private val autoShows = MutableStateFlow<List<CalendarFollowing>>(emptyList())
+
+    /** The Following tab: bells first, then the shows followed for you (watching, Library, your lists). */
+    val following: StateFlow<List<CalendarFollowing>> = kotlinx.coroutines.flow.combine(follows, autoShows) { bells, auto ->
+        val autoById = auto.associateBy { it.follow.id }
+        val rung = bells.distinctBy { it.id }.map { f ->
+            CalendarFollowing(f, setOf(CalendarReason.BELL) + (autoById[f.id] ?: f.imdbId?.let { autoById[it] })?.reasons.orEmpty())
+        }
+        val rungIds = bells.flatMap { listOfNotNull(it.id, it.imdbId) }.toSet()
+        rung + auto.filter { it.follow.id !in rungIds && (it.follow.imdbId == null || it.follow.imdbId !in rungIds) }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Nuvio's Calendar got new episode dates (from your add-ons or your other devices): put them in. */
+    private var nuvioWatch: Job? = null
     private var listsLoaded = false
     private val guidePublication = SynchronizedObject()
     private val _guideSources = MutableStateFlow(CalendarGuideSources())
@@ -401,7 +421,15 @@ internal object CalendarRepository {
     }
 
     /** Shows the saved dates at once, then looks up whatever is due again. [force] looks everything up again. */
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     fun refresh(force: Boolean = false) {
+        if (nuvioWatch == null) {
+            NuvioCalendar.ensureSourcesLoaded()
+            nuvioWatch = scope.launch {
+                NuvioCalendar.series.map { list -> list.map { it.contentId to it.fetchedAt } }
+                    .distinctUntilChanged().drop(1).debounce(5_000).collect { build(fetch = false, force = false) }
+            }
+        }
         if (job?.isActive == true && !force) return
         job = scope.launch {
             build(fetch = false, force = false)
@@ -449,7 +477,7 @@ internal object CalendarRepository {
         return true
     }
 
-    private fun candidates(): List<Candidate> {
+    private suspend fun candidates(): List<Candidate> {
         loadLists()
         val out = LinkedHashMap<String, Candidate>()
         fun keyOf(id: String, imdb: String?) = imdb?.takeIf { it.startsWith("tt") } ?: id
@@ -470,6 +498,8 @@ internal object CalendarRepository {
                 f.addonBaseUrl, mutableSetOf(CalendarReason.BELL), null))
         }
         for (e in LibraryRepository.uiState.value.items) {
+            // Like Nuvio's Calendar: a show you've put on hold or dropped (Simkl) isn't followed.
+            if (e.isPausedOrDropped()) continue
             val type = if (e.type.equals("movie", true)) "movie" else if (isSeries(e.type)) "series" else continue
             add(Candidate(e.id, type, e.name, e.poster, e.banner ?: e.landscapePoster, e.imdbId ?: e.id.takeIf { it.startsWith("tt") },
                 e.tmdbId ?: tmdbOf(e.id), e.addonBaseUrl, mutableSetOf(CalendarReason.LIBRARY), yearOf(e.releaseInfo)))
@@ -491,6 +521,13 @@ internal object CalendarRepository {
                 add(Candidate(id, "series", w.name, w.poster, null, id.takeIf { it.startsWith("tt") }, tmdbOf(id), null,
                     mutableSetOf(CalendarReason.WATCHING), null, w.markedAtEpochMs))
             }
+        // Everything Nuvio's own Calendar follows for you (your Trakt / Simkl / MDBList lists, Continue
+        // Watching, upcoming premieres of Library shows), so both agree on what's followed.
+        val nuvioTargets = kotlinx.coroutines.withTimeoutOrNull(10_000) { NuvioCalendar.targets.first() }.orEmpty()
+        for (t in nuvioTargets) {
+            add(Candidate(t.contentId, "series", t.name, t.poster, t.background, t.contentId.takeIf { it.startsWith("tt") }, tmdbOf(t.contentId),
+                null, mutableSetOf(CalendarReason.LISTS), null))
+        }
         val hiddenIds = _hidden.value.map { it.id }.toSet()
         return out.values.filter { it.id !in hiddenIds && (it.imdb == null || it.imdb !in hiddenIds) }
     }
@@ -550,6 +587,13 @@ internal object CalendarRepository {
         val shows = all.filter { it.type == "series" }
             .sortedWith(compareByDescending<Candidate> { CalendarReason.BELL in it.reasons }.thenByDescending { CalendarReason.WATCHING in it.reasons }.thenByDescending { it.lastWatched })
             .take(MAX_SHOWS)
+        autoShows.value = shows.filter { CalendarReason.BELL !in it.reasons }.map { c ->
+            CalendarFollowing(
+                CalendarFollow(id = c.imdb ?: c.id, type = "series", name = c.name, poster = c.poster, background = c.background,
+                    imdbId = c.imdb, addonBaseUrl = c.addonBaseUrl),
+                c.reasons.toSet(),
+            )
+        }
         val thisYear = SportsDates.localYearMonth().first
         val movies = all.filter { it.type == "movie" && (CalendarReason.BELL in it.reasons || it.year == null || it.year >= thisYear - 1) }.take(MAX_MOVIES)
         if (fetch) _state.value = _state.value.copy(loading = true, progress = 0 to (shows.size + movies.size), problem = null)
@@ -560,6 +604,8 @@ internal object CalendarRepository {
         var done = 0
         // The same show can come in twice under different ids: each show is only taken once.
         val usedShows = HashSet<Int>()
+        // Shows TVmaze had dates for (the rest get Nuvio's dates from your add-ons, below).
+        val covered = HashSet<String>()
         for (c in shows) {
             currentCoroutineContext().ensureActive()
             val tvmId = tvmazeOf(c.id) ?: if (fetch) CalendarSources.tvmazeId(c.imdb, c.tmdb, c.name) else CalendarSources.knownTvmazeId(c.imdb, c.tmdb)
@@ -571,7 +617,23 @@ internal object CalendarRepository {
             done++
             if (fetch && done % 5 == 0) _state.value = _state.value.copy(progress = done to (shows.size + movies.size))
             if (data == null) continue
+            covered += c.id
+            c.imdb?.let { covered += it }
             entries += episodesOf(c, data, seen[c.id] ?: c.imdb?.let { seen[it] }, s, fromMs, toMs)
+        }
+        // Shows TVmaze doesn't know (anime, many shows from outside the US, add-on-only ids): the
+        // episode dates Nuvio's Calendar got from your add-ons (synced with your Nuvio account).
+        val uncovered = shows.filter { it.id !in covered && (it.imdb == null || it.imdb !in covered) }
+        if (uncovered.isNotEmpty()) {
+            val nuvioSeries = kotlinx.coroutines.withTimeoutOrNull(5_000) { NuvioCalendar.series.first() }.orEmpty().associateBy { it.contentId }
+            val asked = HashSet<String>()
+            for (c in uncovered) {
+                val series = nuvioSeries[c.id] ?: c.imdb?.let { nuvioSeries[it] }
+                if (series == null) { asked += c.id; continue }
+                entries += nuvioEpisodesOf(c, series, seen[c.id] ?: c.imdb?.let { seen[it] }, s, fromMs, toMs)
+            }
+            // Nuvio looks those up itself (only ones due again; it keeps its own schedule).
+            if (fetch && asked.isNotEmpty()) NuvioCalendar.refresh(asked)
         }
         // Shows with no wide picture (TVmaze only had a poster): TMDB's, looked up once and kept.
         if (fetch) {
@@ -685,6 +747,68 @@ internal object CalendarRepository {
                 runtimeMin = e.runtime,
             )
         }
+    }
+
+    /** A show's episodes from Nuvio's Calendar (dates from your add-ons): the day, and the time when one is given. */
+    private fun nuvioEpisodesOf(
+        c: Candidate,
+        series: com.nuvio.app.features.calendar.CalendarSeries,
+        seen: Seen?,
+        s: LiveTvSettings,
+        fromMs: Long,
+        toMs: Long,
+    ): List<CalendarEntry> {
+        val now = LiveTvClock.nowMs()
+        val yesterday = SportsDates.dayStart(-1)
+        return series.episodes.mapNotNull { e ->
+            if (e.season <= 0) return@mapNotNull null
+            val (dayMs, airMs) = nuvioRelease(e.released) ?: return@mapNotNull null
+            if (dayMs < fromMs || dayMs >= toMs) return@mapNotNull null
+            val tags = ArrayList<CalendarTag>()
+            when {
+                e.episode == 1 && e.season == 1 -> tags += CalendarTag.SERIES_PREMIERE
+                e.episode == 1 -> tags += CalendarTag.SEASON_PREMIERE
+            }
+            val pos = e.season to e.episode
+            val watched = seen != null && (pos in seen.watched || (seen.furthest != null && compare(pos, seen.furthest) < 0))
+            if ((airMs ?: dayMs) <= now && !watched && dayMs >= yesterday) tags.add(0, CalendarTag.NEW)
+            val spoiler = s.calendarHideSpoilers && seen?.furthest != null && !watched && isAhead(pos, seen.furthest)
+            val contentId = c.imdb ?: series.contentId
+            CalendarEntry(
+                key = "ep|$contentId|${e.season}|${e.episode}",
+                kind = CalendarKind.EPISODE,
+                contentId = contentId,
+                type = "series",
+                title = c.name.ifBlank { series.name },
+                poster = c.poster ?: series.poster,
+                background = c.background ?: series.background,
+                addonBaseUrl = c.addonBaseUrl,
+                season = e.season,
+                episode = e.episode,
+                episodeTitle = e.title,
+                episodeImage = e.thumbnail,
+                airMs = airMs,
+                dayMs = dayMs,
+                streaming = airMs == null,
+                tags = tags,
+                reasons = c.reasons.toSet(),
+                watched = watched,
+                spoiler = spoiler,
+            )
+        }.distinctBy { it.key }
+    }
+
+    /**
+     * An add-on's release value: its day here (midnight on the device) and its time when it gives
+     * a real one. A bare date, or midnight UTC (which add-ons use for "that day"), is the day alone.
+     */
+    private fun nuvioRelease(raw: String): Pair<Long, Long?>? {
+        val v = raw.trim()
+        if (v.length == 10) return SportsDates.localDateOf(v)?.let { it to null }
+        val ms = com.nuvio.app.core.time.parseEpisodeReleaseEpochMs(v) ?: return null
+        if (ms % DAY == 0L) return SportsDates.localDateOf(v.take(10))?.let { it to null }
+        val local = com.nuvio.app.core.time.parseEpisodeReleaseLocalDate(v) ?: return null
+        return SportsDates.localDateOf(local)?.let { it to ms }
     }
 
     private fun moviesOf(

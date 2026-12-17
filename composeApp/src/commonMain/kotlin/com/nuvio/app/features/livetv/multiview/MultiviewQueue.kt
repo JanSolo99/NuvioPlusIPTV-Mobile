@@ -1,6 +1,7 @@
 package com.nuvio.app.features.livetv.multiview
 
 import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.features.livetv.model.ChannelPlacement
 
 /**
  * Channels set aside with "Add to Multiview" (a channel's long-press menu) or the player's
@@ -14,16 +15,19 @@ internal object MultiviewQueue {
 
     /** Returns how many are set aside now, or -1 when the list is already full. */
     fun add(key: String): Int {
-        if (key in keys) return keys.size
+        // A pane shows the stream: a copy spot is set aside as its original channel.
+        val base = ChannelPlacement.baseKeyOf(key)
+        if (base in keys) return keys.size
         if (keys.size >= MAX) return -1
-        keys.add(key)
+        keys.add(base)
         return keys.size
     }
 
     /** Puts [key] first (the channel you were watching gets the first pane and the sound). */
     fun addFirst(key: String) {
-        keys.remove(key)
-        keys.add(0, key)
+        val base = ChannelPlacement.baseKeyOf(key)
+        keys.remove(base)
+        keys.add(0, base)
         while (keys.size > MAX) keys.removeAt(keys.lastIndex)
     }
 
@@ -31,7 +35,7 @@ internal object MultiviewQueue {
     fun take(): List<String> = keys.toList().also { keys.clear() }
 
     fun addAndAnnounce(key: String) {
-        val before = key in keys
+        val before = ChannelPlacement.baseKeyOf(key) in keys
         val count = add(key)
         NuvioToastController.show(when {
             count < 0 -> "Multiview already has $MAX channels waiting. Open Multiview to place them."

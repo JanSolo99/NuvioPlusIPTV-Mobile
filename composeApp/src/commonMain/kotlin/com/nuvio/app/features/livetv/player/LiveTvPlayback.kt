@@ -788,7 +788,8 @@ internal object LiveTvPlayback {
         s = s.replace(BACKUP_BRACKETS, " ")
         s = s.replace(BACKUP_AUDIO, " ")
         s = s.replace(BACKUP_NOISE, " ")
-        return s.filter { it.isLetterOrDigit() || it == ' ' }.split(' ').filter { it.isNotBlank() }.joinToString(" ")
+        // Spaces left out, so providers that write it "itv1" and "itv 1" still count as the same channel.
+        return s.filter { it.isLetterOrDigit() }
     }
 
     private val STATION_NOTE = Regex("""[\[(]([^\])]*)[\])]""")

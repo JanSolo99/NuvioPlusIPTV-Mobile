@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">チャンネルの映像が止まったため、ライブに戻りました。</string>
+    <string name="livetv_auto_backups">自動バックアップ</string>
+    <string name="livetv_auto_backups_description">何かが削除される可能性のある同期の前に保存 · 最新 %1$s</string>
+    <string name="livetv_auto_backups_subtitle">セットアップ同期は、グループやお気に入りが削除される可能性のある変更の前にバックアップを保存します。最新の3件が保持されます。選ぶと復元できます。</string>
+    <string name="livetv_sports_follow_all_sport">%2$sの全%1$dリーグをフォロー</string>
+    <string name="livetv_sports_following_all_sport">%2$sの全%1$dリーグをフォロー中</string>
+    <string name="livetv_sports_following_some_sport">%3$sの%2$dリーグ中%1$dをフォロー中：残りもフォロー</string>
+    <string name="livetv_sports_leagues_all_on">すべてオン（%1$d）</string>
+    <string name="livetv_sports_leagues_all_off">すべてオフ（%1$d）</string>
+    <string name="livetv_sports_autoplay_finding">この試合のチャンネルを探しています。見つかり次第再生します。</string>
+    <string name="livetv_recent_clear">最近見たものを消去</string>
+    <string name="livetv_recent_cleared">最近見たものを消去しました</string>
+    <string name="livetv_recent_remove">最近見たものから削除</string>
+</resources>

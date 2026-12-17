@@ -29,7 +29,7 @@ actual object StreamBadgeSettingsStorage {
     private var legacyDebridPreferences: SharedPreferences? = null
 
     fun initialize(context: Context) {
-        preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        preferences = com.nuvio.app.features.sharing.SharingPreferences("native:nuvio_stream_badge_settings", context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE))
         legacyDebridPreferences = context.getSharedPreferences(legacyDebridPreferencesName, Context.MODE_PRIVATE)
     }
 

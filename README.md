@@ -2,7 +2,12 @@
 
 # Nuvio + IPTV Mobile
 
-**Everything in Nuvio Mobile, plus everything IPTV: a Live TV guide, Multiview, a Sports hub that finds every game on your own channels with a live game panel, a Calendar of your shows, movies and games, pause and rewind, catch-up, recordings that skip the commercials, your provider's movies and series in a tidy Nuvio-style view, downloads to watch offline, and a built-in VPN for your playback, all in one app for Android phones and tablets. Your Live TV setup follows your Nuvio account, so it's the same on your phone and on your TV.**
+> ## 📱 Now on iPhone and iPad!
+> Corey has brought Nuvio + IPTV Mobile to iOS. It's up to date with the Android version and uses the same Nuvio account sync, so your setup comes with you.
+>
+> [![Get it for iPhone and iPad](https://img.shields.io/badge/NEW-Get%20it%20for%20iPhone%20%26%20iPad-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/CoreyHayward/NuvioPlusIPTV-IOS/releases/latest)
+
+**Everything in Nuvio Mobile, plus everything IPTV: a Live TV guide, Multiview, a Sports hub that finds every game on your own channels with a live game panel, a Calendar of your shows, movies and games, pause and rewind, catch-up, recordings that skip the commercials, your provider's movies and series in a tidy Nuvio-style view, downloads to watch offline, and a built-in VPN for your playback, all in one app for Android phones and tablets, and now on [iPhone and iPad](https://github.com/CoreyHayward/NuvioPlusIPTV-IOS/releases/latest) too. Your Live TV setup follows your Nuvio account, so it's the same on your phone and on your TV.**
 
 [![Latest release](https://img.shields.io/github/v/release/homelessbrian/NuvioPlusIPTV-Mobile?include_prereleases&label=latest&style=for-the-badge)](https://github.com/homelessbrian/NuvioPlusIPTV-Mobile/releases)
 [![Downloads](https://img.shields.io/github/downloads/homelessbrian/NuvioPlusIPTV-Mobile/total?style=for-the-badge)](https://github.com/homelessbrian/NuvioPlusIPTV-Mobile/releases)
@@ -22,17 +27,15 @@
 
 ## 🆕 New in this update
 
-- **🎞️ On Demand Tidy View:** one switch turns your provider's movies and series into a Nuvio-style page: Trending, Popular and Top Rated rows, every title sorted into Genres, and a Directors collection.
-- **📥 Downloads:** save movies and episodes to the phone or a folder you choose and watch them offline, from the ⋯ menu next to Play, from Home or from a title's sources. Add a **Downloaded** row to Home.
-- **⏸️ Pause and rewind live TV,** rewind to when you tuned in, and keep catch-up on the phone while it plays.
-- **⏭️ Skip commercials in recordings (BETA):** the phone finds the ad breaks in its recordings and skips them, or shows a **Skip commercial** button.
-- **🏟️ Live game panel:** while a game plays, the player's **Game** button shows the live table, events, stats and line-ups, plus an optional goal pop-up.
-- **🧩 Channels from add-ons:** add an add-on's channel list (like Pengu Play or CNCVerse Bridge) as a Live TV playlist, with the add-on's own guide.
-- **📺 Live TV:** **Group duplicate channels**, **Channel filters**, audio sync for each channel, Live TV subtitle size and position, and a channel that keeps freezing moves to a backup by itself.
-- **⏺️ Recordings:** **Keyword recording**, renaming, **Recording optimization** to save space, Keep forever, saving to any folder, and a Recordings row for Home.
-- **🏆 Sports:** channel checks with quality badges, compact channel rows, team rosters and player profiles, possession icons, and per-league choices.
-- **📊 Watch Stats,** and Setup Sync that restores your settings on a new phone.
-- **Built on Nuvio Mobile 1.1.0-beta.3.**
+- **📱 Now on iPhone and iPad:** Corey has brought Nuvio + IPTV Mobile to iOS, up to date with this release. Get it from [Corey's latest release](https://github.com/CoreyHayward/NuvioPlusIPTV-IOS/releases/latest).
+- **☁️ Profiles & Sync:** profiles, sync and backups on one page in Settings, with a choice for each setting of what's shared between profiles and what syncs.
+- **📅 One Calendar:** Nuvio Mobile's new Calendar (Agenda and Month) with games, guide airings, recordings and reminders built in.
+- **⏺️ Backup Channels for series recordings:** when catch-up fails, the episode is saved from the same channel in another playlist.
+- **🏆 Game Autoplay:** tap a game and it plays right away, with an option to check the streams first.
+- **🗄️ Network folder:** a second **Away** address for when you're not home.
+- **🔎 Search Settings** now finds Live TV settings too.
+- **📺 Live TV and Sports:** clear Recently watched, a 24-hour clock switch, follow a whole sport's leagues at once, and faster game finding, plus lots of fixes.
+- **Built on Nuvio Mobile 1.1.0-beta.6.**
 
 ---
 
@@ -54,6 +57,9 @@ Watch several channels, or several games, at the same time.
 
 - **Setup Sync (Nuvio Account Sync):** sign in to Nuvio and your playlists, guides, favorites, Calendar follows, VPN profiles, behavior and options come back by themselves, on your phone, tablet and TV. Change something on one and it shows up on the others. You can **choose what to sync**.
 - **Works with the TV app:** [Nuvio + IPTV](https://github.com/homelessbrian/NuvioPlusIPTV) for Google TV, Android TV and Fire TV uses the same setup. Set it up once, on whichever screen is easier.
+- **And on iPhone and iPad:** Corey's [iOS version](https://github.com/CoreyHayward/NuvioPlusIPTV-IOS/releases/latest) uses the same Nuvio account sync.
+- **Profiles & Sync:** one page in Settings for profiles, sync and backups (Live TV's **Sync & backups** row opens it too). **Choices for each setting** lets you pick, setting by setting, what's shared between profiles and what syncs to your other devices.
+- **Safe syncing:** a missing list never wipes your groups or favorites, the first sync on a new phone combines both sides, and a backup is made automatically before a risky sync.
 - **Encrypted:** your saved setup (which includes your IPTV logins) is encrypted before it's stored.
 - **A new phone in minutes:** sign in and your settings and seek previews come back. Choices that depend on the device (Include 4K, buffer and cache sizes, brightness) stay on each phone.
 - **Seek preview** remembers the on/off switch, when to make previews and the storage limit across Android phones, tablets and TVs. **Include 4K** stays on each device. Setup Sync can restore preferences even before you add a playlist. Each device generates its own preview images.
@@ -96,7 +102,7 @@ Sports shows scores and schedules, and works out **which of your own channels ar
 
 See what's coming for the things you care about: new episodes of the shows you follow, movies, and your teams' games.
 
-- **Views:** List, Week or Month.
+- **Views:** **Agenda** or **Month**, with landscape and tablet layouts. This is Nuvio Mobile's own Calendar, with everything below built in.
 - **Airing today, Recently aired and Following,** with a sheet to follow or hide shows.
 - **Filters:** On my TV (episodes that are in your guide) and Sports.
 - **Watch live, Record, Remind or Choose channel** for an episode found in your guide, and for your teams' games.
@@ -165,11 +171,13 @@ Protect what you watch without installing a separate VPN app. **Settings → VPN
 
 ### ⏺️ Recordings
 - **Record a show, or a whole series,** from the guide, or a game from Sports, and watch it later in **Recordings**, in Recorded, Scheduled and Series tabs. Series recordings skip repeats and episodes you cancelled.
-- **Network folder (NAS or computer):** the TVs' recordings on a shared folder show in your phone's Recordings and play from there. Set **Storage** to the network folder and the phone's own recordings are copied there when they finish, so your TVs can watch them too. Set the folder up on the phone or let it come over with Setup Sync; each device keeps its own address for it (a Tailscale address on the phone, say).
+- **Network folder (NAS or computer):** the TVs' recordings on a shared folder show in your phone's Recordings and play from there. Set **Storage** to the network folder and the phone's own recordings are copied there when they finish, so your TVs can watch them too. Set the folder up on the phone or let it come over with Setup Sync; each device keeps its own address for it (a Tailscale address on the phone, say), and you can add an **Away address** for when you're not home.
 - **Episode descriptions** in a recording's details, from TMDB when the guide had none.
 - **Save anywhere:** this phone, external storage, a folder you choose, or the network folder. **Move** recordings between places, **Delete recordings after** a number of days, and **Keep forever** the ones you want.
 - **Save for offline:** download a recording from the network folder to the phone.
 - **Skip commercials (BETA):** the phone finds the ad breaks in recordings made on it while it's charging and idle. A **Skip commercial** button shows during a break, or turn on **Skip commercials automatically**. The original video is always kept.
+- **Backup Channels:** when catch-up fails for a series episode, it's saved from the same channel in another playlist instead. Copies are found automatically, and **Backup Channels** in the series menu lets you untick any or turn it off.
+- **Pick up where you left off:** your place in a recording, its watched tick and the minutes left follow you to your other phones and TVs.
 - **Keyword recording:** record every upcoming show on a channel whose title contains a word or phrase, like "college football" on ESPN.
 - **Rename** a finished recording, and recordings of the same show go into one folder.
 - **Recording optimization** (Off by default): shrinks finished recordings to HEVC to save space.
@@ -205,6 +213,7 @@ Protect what you watch without installing a separate VPN app. **Settings → VPN
 - Everything you get in Nuvio Mobile is still here: your addons, library, Continue Watching, Trakt, Simkl and MDBList, subtitles and the player.
 - Live TV, Sports, Calendar, On Demand and Recordings sit inside the app, with their settings in Nuvio's own Settings.
 - **Search** finds Live TV channels and On Demand movies and series along with everything else.
+- **Search Settings** finds Live TV settings too and jumps straight to them.
 
 ---
 
@@ -224,6 +233,8 @@ Protect what you watch without installing a separate VPN app. **Settings → VPN
 3. Open the downloaded file and tap **Install**, allowing installs from unknown sources when asked.
 
 Requires **Android 7.0 or newer**. It installs **alongside** the official Nuvio app and other Nuvio IPTV apps.
+
+**On iPhone or iPad?** Corey has brought the app to iOS, up to date with the Android version. Get it from his **[latest release](https://github.com/CoreyHayward/NuvioPlusIPTV-IOS/releases/latest)** (it's installed by sideloading).
 
 **Updating:** updates appear **inside the app**.
 
@@ -273,7 +284,7 @@ No. The phone app works on its own. If you have both, sign in to the same Nuvio 
 <details>
 <summary><b>My TV setup didn't show up on my phone.</b></summary>
 
-Make sure both are signed in to the same Nuvio account and that **Setup Sync** is on in **Settings → Live TV** on the TV (and **Setup Sync** on the phone). Then open Live TV on the phone, or tap **Sync Now**.
+Make sure both are signed in to the same Nuvio account and that **Setup Sync** is on in **Settings → Account → Profiles & Sync** on the TV (and in **Profiles & Sync** on the phone). Then open Live TV on the phone, or tap **Sync Now**.
 </details>
 
 <details>
@@ -334,6 +345,7 @@ Nuvio + IPTV is free. If it's made your phone or TV better and you'd like to say
 - **[Erik Kaashoek and the Comskip contributors](https://github.com/erikkaashoek/Comskip)** develop the detector used for finding commercials in recordings. The detector uses [Argtable3](https://github.com/argtable/argtable3) and the [FFmpeg](https://ffmpeg.org/) libraries shipped with Nuvio's player.
 - **🙌 [ghbarker](https://github.com/ghbarker): a huge thank you.** He built the **built-in VPN** (WireGuard and OpenVPN playback protection), **Multiview** and **Stalker / Ministra portals**, and contributed them to this project. His [port of Nuvio Mobile with IPTV](https://github.com/ghbarker/NuvioMobile-IPTV) is also what this app is built on, with his permission.
 - **[Nuvio Arc](https://github.com/Ysosrs123)** by Ysosrs123: thanks for the ideas behind best-quality source sorting and auto-play and fast seek thumbnails.
+- **[CoreyHayward](https://github.com/CoreyHayward)** (Corey) brought this app to **[iPhone and iPad](https://github.com/CoreyHayward/NuvioPlusIPTV-IOS)** and keeps it up to date.
 - Live TV and Sports come from **[Nuvio + IPTV](https://github.com/homelessbrian/NuvioPlusIPTV)** for TV.
 - Sports data from **ESPN**'s public feed, **[TheSportsDB](https://www.thesportsdb.com)**, **HockeyTech** and **MLB**'s stats service. Pictures and logos from **[TMDB](https://www.themoviedb.org)**. Nuvio + IPTV isn't affiliated with any of them, and team and league names and logos belong to their owners.
 - Built with Kotlin Multiplatform and Compose Multiplatform.

@@ -9,4 +9,5 @@
     <string name="livetv_show_on_profiles_description">Los perfiles desactivados aquí no reciben canales, On Demand ni Sports de %1$s. La lista sigue disponible para todos</string>
     <string name="livetv_vod_hide_non_english">Ocultar títulos no ingleses</string>
     <string name="livetv_vod_hide_non_english_description">Oculta las películas y series hechas en otro idioma (comprobado con TMDB y con los grupos y etiquetas de idioma de tu proveedor). Los títulos ocultos nunca se cargan ni se buscan.</string>
+    <string name="livetv_sort_a_z">Ordenar por nombre (A–Z)</string>
 </resources>

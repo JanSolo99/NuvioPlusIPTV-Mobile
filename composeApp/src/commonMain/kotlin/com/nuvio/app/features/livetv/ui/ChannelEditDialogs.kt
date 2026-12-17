@@ -19,6 +19,7 @@ import com.nuvio.app.core.ui.DialogOption
 import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.livetv.model.ChannelPlacement
 import com.nuvio.app.features.livetv.model.LiveChannel
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
@@ -34,7 +35,7 @@ internal fun channelCopyDestinations(channel: LiveChannel, state: LiveTvListStat
     state.sections.filter { section ->
         val group = section.group
         group.sourceId != null && !group.special && !group.locked && group.id != channel.groupId &&
-            section.channels.none { it.key == channel.key }
+            section.channels.none { ChannelPlacement.baseKeyOf(it.key) == ChannelPlacement.baseKeyOf(channel.key) }
     }
 
 @Composable

@@ -26,6 +26,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -36,6 +38,7 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.isIos
 import com.nuvio.app.supportsPosterNavigationMotion
 import nuvio.composeapp.generated.resources.*
@@ -43,6 +46,7 @@ import org.jetbrains.compose.resources.stringResource
 
 internal sealed class SettingsSearchTarget {
     data class Page(val page: SettingsPage) : SettingsSearchTarget()
+    data class Row(val page: SettingsPage, val title: String) : SettingsSearchTarget()
     object Collections : SettingsSearchTarget()
     object SwitchProfile : SettingsSearchTarget()
     object CheckForUpdates : SettingsSearchTarget()
@@ -51,6 +55,7 @@ internal sealed class SettingsSearchTarget {
 internal val SettingsSearchTarget.icon: ImageVector
     get() = when (this) {
         is SettingsSearchTarget.Page -> page.icon
+        is SettingsSearchTarget.Row -> page.icon
         SettingsSearchTarget.Collections -> Icons.Default.CollectionsBookmark
         SettingsSearchTarget.SwitchProfile -> Icons.Default.People
         SettingsSearchTarget.CheckForUpdates -> Icons.Default.CloudDownload
@@ -138,7 +143,11 @@ internal fun settingsSearchEntries(
             description = description,
             page = page,
             section = section,
-            category = (target as? SettingsSearchTarget.Page)?.page?.category?.let(categories::getValue) ?: category,
+            category = when (target) {
+                is SettingsSearchTarget.Page -> categories.getValue(target.page.category)
+                is SettingsSearchTarget.Row -> categories.getValue(target.page.category)
+                else -> category
+            },
             icon = target.icon,
             target = target,
         )
@@ -178,7 +187,7 @@ internal fun settingsSearchEntries(
             page = if (page.parentPage == SettingsPage.Playback) playbackPage else pageLabel,
             section = if (page.parentPage == SettingsPage.Playback) pageTitles.getValue(page) else section,
             category = category,
-            target = SettingsSearchTarget.Page(page),
+            target = SettingsSearchTarget.Row(page, title),
         )
     }
 
@@ -663,6 +672,7 @@ internal fun settingsSearchEntries(
                 PlaybackSearchRow("exo-native-memory", stringResource(Res.string.settings_playback_exo_native_memory), stringResource(Res.string.settings_playback_exo_native_memory_description), page = SettingsPage.PlaybackBuffer),
                 PlaybackSearchRow("custom-buffers", stringResource(Res.string.settings_playback_buffer_custom), stringResource(Res.string.settings_playback_buffer_custom_description), page = SettingsPage.PlaybackBuffer),
                 PlaybackSearchRow("vod-cache", stringResource(Res.string.settings_playback_vod_cache), stringResource(Res.string.settings_playback_vod_cache_description), page = SettingsPage.PlaybackBuffer),
+                PlaybackSearchRow("night-mode", stringResource(Res.string.settings_playback_night_mode), stringResource(Res.string.settings_playback_night_mode_description), page = SettingsPage.PlaybackAudio),
                 PlaybackSearchRow("remember-audio-delay", stringResource(Res.string.settings_playback_remember_audio_delay), stringResource(Res.string.settings_playback_remember_audio_delay_description), page = SettingsPage.PlaybackAudio),
                 PlaybackSearchRow("downmix", stringResource(Res.string.settings_playback_downmix), stringResource(Res.string.settings_playback_downmix_description), page = SettingsPage.PlaybackAudio),
             ),
@@ -699,6 +709,8 @@ internal fun settingsSearchEntries(
         page = SettingsPage.PlaybackUpNext,
         rows = listOf(
             PlaybackSearchRow("auto-play-next", stringResource(Res.string.settings_playback_auto_play_next_episode), stringResource(Res.string.settings_playback_auto_play_next_episode_description)),
+            PlaybackSearchRow("still-watching", stringResource(Res.string.settings_playback_still_watching), stringResource(Res.string.settings_playback_still_watching_description)),
+            PlaybackSearchRow("still-watching-threshold", stringResource(Res.string.settings_playback_still_watching_threshold)),
             PlaybackSearchRow("prefer-binge", stringResource(Res.string.settings_playback_prefer_binge_group), stringResource(Res.string.settings_playback_prefer_binge_group_description)),
             PlaybackSearchRow("threshold-mode", stringResource(Res.string.settings_playback_threshold_mode)),
             PlaybackSearchRow("threshold-percent", stringResource(Res.string.settings_playback_threshold_percentage), stringResource(Res.string.settings_playback_threshold_percentage_description)),
@@ -868,6 +880,14 @@ internal fun settingsSearchEntries(
         title = mdbListPage,
         description = stringResource(Res.string.settings_integrations_mdblist_description),
     )
+    if (UsenetRepository.isSupported) {
+        addPage(
+            page = SettingsPage.Usenet,
+            key = "usenet",
+            title = stringResource(Res.string.compose_settings_page_usenet),
+            description = stringResource(Res.string.settings_integrations_usenet_description),
+        )
+    }
     val tmdbModulesSection = stringResource(Res.string.settings_tmdb_section_modules)
     listOf(
         PlaybackSearchRow("tmdb-enable", stringResource(Res.string.settings_tmdb_enable_enrichment), stringResource(Res.string.settings_tmdb_enable_enrichment_description), stringResource(Res.string.settings_tmdb_section_title)),
@@ -926,13 +946,6 @@ internal fun settingsSearchEntries(
         pageLabel = notificationsPage,
         section = notificationsAlerts,
     )
-    addRow(
-        page = SettingsPage.Notifications,
-        key = "notification-test",
-        title = stringResource(Res.string.settings_notifications_test_title),
-        pageLabel = notificationsPage,
-        section = stringResource(Res.string.settings_notifications_section_test),
-    )
 
     addRow(
         page = SettingsPage.TraktAuthentication,
@@ -979,6 +992,7 @@ internal fun settingsSearchEntries(
         )
     }
 
+    entries += liveTvSettingsSearchEntries()
     return entries
 }
 
@@ -1068,6 +1082,8 @@ internal fun LazyListScope.settingsSearchRootContent(
     if (query.isBlank()) return
 
     item(key = "settings-search-results") {
+        val focusManager = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
         val results = settingsSearchResults(
             query = query,
             entries = entries(),
@@ -1089,7 +1105,11 @@ internal fun LazyListScope.settingsSearchRootContent(
                             description = entry.resultDescription(),
                             icon = entry.icon,
                             isTablet = isTablet,
-                            onClick = { onTargetClick(entry.target) },
+                            onClick = {
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                                onTargetClick(entry.target)
+                            },
                         )
                     }
                 }

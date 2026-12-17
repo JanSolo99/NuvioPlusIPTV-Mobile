@@ -6,7 +6,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.datasource.DataSource
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.livetv.data.LiveTvPreferences
+import com.nuvio.app.features.livetv.model.LiveTvLoadReport
 import com.nuvio.app.features.livetv.sports.probe.LiveChannelProbeLease
 import com.nuvio.app.features.player.LiveTimeshiftState
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
@@ -21,6 +23,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.livetv_pause_buffer_channel_stopped
+import org.jetbrains.compose.resources.getString
 
 /** Owns only this full-screen built-in Live TV source. Unsupported media keeps native controls.
  * No file or provider request is made until a local option actually admits a capture. */
@@ -193,6 +198,21 @@ internal class AndroidLiveTimeshift(
         }
     }
     fun discard() { blocked = true; stopCapture(restore = false) }
+    /**
+     * Play reached the end of the pause buffer after its channel stopped sending: go back to
+     * live and say why. False when this end isn't that (the caller handles it as before).
+     */
+    fun playedToEnd(): Boolean {
+        val current = capture ?: return false
+        if (!local || !continuous || !current.stoppedSending) return false
+        desiredPlay = true
+        stopCapture(restore = true)
+        LiveTvLoadReport.add("Pause buffer: the channel stopped sending; back to live")
+        scope.launch {
+            runCatching { NuvioToastController.show(getString(Res.string.livetv_pause_buffer_channel_stopped)) }
+        }
+        return true
+    }
     fun recoverLocalFailure(): Boolean {
         if (capture == null) return false
         failed = true

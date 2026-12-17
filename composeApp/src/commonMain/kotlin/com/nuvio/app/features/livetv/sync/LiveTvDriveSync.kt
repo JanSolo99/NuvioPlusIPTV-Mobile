@@ -445,6 +445,15 @@ internal object LiveTvDriveSync {
                 runCatching { unionSources(a?.optString("v") ?: "[]", b?.optString("v") ?: "[]", removedHere, local.optJSONObject(k)?.optString("v")) }.getOrNull()
                     ?.let { out[k] = withValue(shell, it) }
             }
+            // Favorites, your own groups, copies and hidden lists are combined item by item, never
+            // one side's list replacing the other's: signing in on a device that already had groups
+            // used to lose them (or the saved copy's) on the first sync.
+            (local.keys + remote.keys).forEach { k ->
+                if (k.replace(PROFILE_SUFFIX, "") !in ITEM_KEYS) return@forEach
+                val l = local.optJSONObject(k); val r = remote.optJSONObject(k)
+                if (l == null || r == null) { (l ?: r)?.let { out[k] = it }; return@forEach }
+                runCatching { mergeItems(k, null, l, r) }.getOrNull()?.let { out[k] = it }
+            }
             return JsonObject(out)
         }
         val out = remote.toMutableMap()
@@ -455,6 +464,13 @@ internal object LiveTvDriveSync {
                 // may have lost the key to its copy). An explicit empty configuration still resets them.
                 if (!local.containsKey(k)) return@forEach
                 if (!remote.containsKey(k)) { out[k] = local.getValue(k); return@forEach }
+            }
+            // Favorites, your own groups, copies and hidden lists: a list missing on one side is
+            // never "everything was removed". Only items someone actually removed go (a profile's
+            // whole list missing from one device's copy used to wipe it on every device).
+            if (k.replace(PROFILE_SUFFIX, "") in ITEM_KEYS) {
+                if (!local.containsKey(k) && base.containsKey(k)) return@forEach
+                if (!remote.containsKey(k) && local.containsKey(k)) { out[k] = local.getValue(k); return@forEach }
             }
             val l = local[k]?.toString()
             val b = base[k]?.toString()
@@ -572,13 +588,35 @@ internal object LiveTvDriveSync {
                 mergeList(bg.keys.toList(), lg.keys.toList(), rg.keys.toList()).forEach { id ->
                     val lo = lg[id]; val bo = bg[id]; val ro = rg[id]
                     val g = (ro ?: lo)!!.toMutableMap()
-                    if (lo != null && bo != null && ro != null) {
-                        if (lo.optString("name") != bo.optString("name")) g["name"] = JsonPrimitive(lo.optString("name"))
+                    if (lo != null && ro != null) {
+                        // A group on both sides: channels combined (with nothing synced before, both
+                        // sides' channels are kept).
+                        if (bo != null && lo.optString("name") != bo.optString("name")) g["name"] = JsonPrimitive(lo.optString("name"))
                         g["keys"] = strArray(mergeList(keys(bo), keys(lo), keys(ro)))
                     }
                     out += JsonObject(g)
                 }
                 shell["v"] = JsonPrimitive(JsonArray(out).toString())
+            }
+            "recording_watched" -> {
+                // Where you'd got to in each recording: per recording, whichever side changed it last
+                // wins (each entry ends with the time it changed; see RecordingResume).
+                fun map(e: JsonObject?): JsonObject = runCatching {
+                    liveTvJson.parseToJsonElement(e?.optString("v").orEmpty().ifBlank { "{}" }) as? JsonObject
+                }.getOrNull() ?: JsonObject(emptyMap())
+                fun text(o: JsonObject, id: String): String = (o[id] as? JsonPrimitive)?.content.orEmpty()
+                fun stamp(v: String): Long {
+                    val p = v.split(',')
+                    val needed = if (p[0] == "W" || p[0] == "X") 2 else 3
+                    return if (p.size >= needed) p[needed - 1].toLongOrNull() ?: 0L else 0L
+                }
+                val lm = map(l); val rm = map(r)
+                val out = LinkedHashMap<String, JsonElement>()
+                (lm.keys + rm.keys).toSet().forEach { id ->
+                    val lv = text(lm, id); val rv = text(rm, id)
+                    out[id] = JsonPrimitive(if (rv.isBlank() || (lv.isNotBlank() && stamp(lv) > stamp(rv))) lv else rv)
+                }
+                shell["v"] = JsonPrimitive(JsonObject(out).toString())
             }
             else -> return null
         }
@@ -721,8 +759,8 @@ internal object LiveTvDriveSync {
     private const val MODE_APPDATA = "appdata"
     private const val MODE_FILE = "file"
     private val SOURCE_LISTS = setOf("playlists", "epg_sources")
-    private val SET_ITEM_KEYS = setOf("hidden_channels", "hidden_groups", "vod_hidden_categories", "favorite_groups", "hidden_playlists")
-    private val ITEM_KEYS = SET_ITEM_KEYS + setOf("favorites", "custom_groups", "channel_copies")
+    private val SET_ITEM_KEYS = setOf("hidden_channels", "hidden_groups", "vod_hidden_categories", "favorite_groups", "own_order_lists", "hidden_playlists")
+    private val ITEM_KEYS = SET_ITEM_KEYS + setOf("favorites", "custom_groups", "channel_copies", "recording_watched")
     private val PROFILE_SUFFIX = Regex("""_p\d+$""")
     private val SCOPE_ATTEMPTS = listOf(
         "openid email https://www.googleapis.com/auth/drive.appdata" to MODE_APPDATA,

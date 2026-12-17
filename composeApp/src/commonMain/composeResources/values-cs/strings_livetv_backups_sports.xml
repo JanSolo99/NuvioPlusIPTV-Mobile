@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">Kanál přestal posílat video, proto se přehrávání vrátilo do živého vysílání.</string>
+    <string name="livetv_auto_backups">Automatické zálohy</string>
+    <string name="livetv_auto_backups_description">Uloženo před synchronizací, která mohla něco odebrat · nejnovější %1$s</string>
+    <string name="livetv_auto_backups_subtitle">Synchronizace uloží zálohu před změnou, která by mohla odebrat skupiny nebo oblíbené. Uchovávají se 3 nejnovější. Vyberte jednu k obnovení.</string>
+    <string name="livetv_sports_follow_all_sport">Sledovat všech %1$d lig: %2$s</string>
+    <string name="livetv_sports_following_all_sport">Sledujete všech %1$d lig: %2$s</string>
+    <string name="livetv_sports_following_some_sport">Sledujete %1$d z %2$d lig (%3$s): sledovat zbytek</string>
+    <string name="livetv_sports_leagues_all_on">Zapnout vše (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">Vypnout vše (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">Hledá se kanál pro tento zápas. Spustí se, jakmile bude nalezen.</string>
+    <string name="livetv_recent_clear">Vymazat nedávno sledované</string>
+    <string name="livetv_recent_cleared">Nedávno sledované vymazáno</string>
+    <string name="livetv_recent_remove">Odebrat z nedávno sledovaných</string>
+</resources>

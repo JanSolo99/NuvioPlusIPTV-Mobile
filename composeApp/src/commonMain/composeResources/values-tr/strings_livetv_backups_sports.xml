@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">Kanal video göndermeyi durdurdu, bu yüzden canlı yayına dönüldü.</string>
+    <string name="livetv_auto_backups">Otomatik yedekler</string>
+    <string name="livetv_auto_backups_description">Bir şeyi kaldırabilecek bir eşitlemeden önce kaydedildi · en yeni %1$s</string>
+    <string name="livetv_auto_backups_subtitle">Eşitleme, grupları veya favorileri kaldırabilecek bir değişiklikten önce yedek kaydeder. En yeni 3 yedek tutulur. Geri yüklemek için birini seçin.</string>
+    <string name="livetv_sports_follow_all_sport">Tüm %1$d %2$s liglerini takip et</string>
+    <string name="livetv_sports_following_all_sport">Tüm %1$d %2$s liglerini takip ediyorsunuz</string>
+    <string name="livetv_sports_following_some_sport">%2$d %3$s liginden %1$d tanesini takip ediyorsunuz: kalanları takip et</string>
+    <string name="livetv_sports_leagues_all_on">Tümünü aç (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">Tümünü kapat (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">Bu maç için kanal aranıyor. Bulunur bulunmaz oynatılacak.</string>
+    <string name="livetv_recent_clear">Son izlenenleri temizle</string>
+    <string name="livetv_recent_cleared">Son izlenenler temizlendi</string>
+    <string name="livetv_recent_remove">Son izlenenlerden kaldır</string>
+</resources>

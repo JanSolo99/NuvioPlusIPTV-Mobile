@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">توقفت القناة عن إرسال الفيديو، لذا تمت العودة إلى البث المباشر.</string>
+    <string name="livetv_auto_backups">النسخ الاحتياطية التلقائية</string>
+    <string name="livetv_auto_backups_description">تُحفظ قبل مزامنة قد تحذف شيئًا · الأحدث %1$s</string>
+    <string name="livetv_auto_backups_subtitle">تحفظ مزامنة الإعداد نسخة قبل أي تغيير قد يحذف مجموعات أو مفضلات. يُحتفظ بأحدث 3 نسخ. اختر واحدة لاستعادتها.</string>
+    <string name="livetv_sports_follow_all_sport">متابعة كل دوريات %2$s (%1$d)</string>
+    <string name="livetv_sports_following_all_sport">تتابع كل دوريات %2$s (%1$d)</string>
+    <string name="livetv_sports_following_some_sport">تتابع %1$d من %2$d من دوريات %3$s: تابع البقية</string>
+    <string name="livetv_sports_leagues_all_on">تشغيل الكل (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">إيقاف الكل (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">جارٍ البحث عن قناة لهذه المباراة. سيبدأ التشغيل فور العثور على واحدة.</string>
+    <string name="livetv_recent_clear">مسح المشاهدة مؤخرًا</string>
+    <string name="livetv_recent_cleared">تم مسح المشاهدة مؤخرًا</string>
+    <string name="livetv_recent_remove">إزالة من المشاهدة مؤخرًا</string>
+</resources>

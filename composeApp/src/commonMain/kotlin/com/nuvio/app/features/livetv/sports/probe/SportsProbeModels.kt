@@ -26,7 +26,11 @@ internal data class SportsProbeSource(
     override fun toString(): String = "SportsProbeSource(<redacted>)"
 }
 
-internal const val SPORTS_PROBE_TIMEOUT_MS = 7_000L
+internal const val SPORTS_PROBE_TIMEOUT_MS = 10_000L
+/** Recheck of a source whose last check timed out: slow providers get longer. */
+internal const val SPORTS_PROBE_TIMEOUT_RECHECK_MS = 15_000L
+/** The result detail for a check that ran out of time (a Recheck then gives it longer). */
+internal const val SPORTS_PROBE_TIMED_OUT = "Timed out"
 /** Add-on links: their server may take a few seconds to hand over the stream. */
 internal const val SPORTS_ADDON_PROBE_TIMEOUT_MS = 15_000L
 /** The stream didn't say what kind it is (read as a plain file); another format may work. */

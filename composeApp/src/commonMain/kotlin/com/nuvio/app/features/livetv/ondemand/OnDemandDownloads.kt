@@ -179,6 +179,7 @@ private suspend fun enqueuePlaylistDownload(
         seasonNumber = episode?.season, episodeNumber = episode?.episode, episodeTitle = episode?.title,
         episodeThumbnail = episode?.image, stream = stream, folder = folder,
         playlistSource = selection.playlistSource,
+        vodCategory = "${item.kind.key}:${item.playlistId}:${item.categoryId}",
     ).toastMessage()
 }
 

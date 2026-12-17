@@ -222,8 +222,24 @@ data class PlaylistSource(
                 val u = Url(s)
                 val host = u.host.ifBlank { return@runCatching s.trimEnd('/') }
                 val port = if (u.specifiedPort > 0) ":${u.specifiedPort}" else ""
-                "${u.protocol.name.lowercase()}://$host$port"
+                "${u.protocol.name.lowercase()}://$host$port${serverPath(u.encodedPath)}"
             }.getOrDefault(s.trimEnd('/'))
+        }
+
+        /** Ends of a pasted link that aren't part of the server: an Xtream file (get.php, player_api.php…) or channel link, a portal's /c. */
+        private val NOT_SERVER_PATH = Regex("""(/(live|movie|series|timeshift)/.*|/[^/]*\.php|/c)$""", RegexOption.IGNORE_CASE)
+
+        /**
+         * The folder part of a server address, kept like TiviMate does for providers whose
+         * Xtream server sits under a path (http://host/iptv), without a pasted link's ending.
+         */
+        private fun serverPath(raw: String): String {
+            var path = raw.trimEnd('/')
+            while (true) {
+                val m = NOT_SERVER_PATH.find(path) ?: break
+                path = path.substring(0, m.range.first).trimEnd('/')
+            }
+            return path
         }
 
         /** Username / password from a pasted link like ".../get.php?username=a&password=b". */
@@ -732,10 +748,14 @@ data class LiveUserState(
     val vodSorts: Map<String, String> = emptyMap(),
     val vodTidy: Boolean = false,
     val vodTidyHidden: Set<String> = emptySet(),
+    /** On Demand titles taken off Home's On Demand rows (their uids); Continue Watching keeps its own list. */
+    val vodHiddenHome: Set<String> = emptySet(),
     /** Playlists this profile doesn't show (their ids): no channels, On Demand or Sports from them. */
     val hiddenPlaylists: Set<String> = emptySet(),
     /** Groups you starred ("Add to favorite groups"): listed first. */
     val favoriteGroups: Set<String> = emptySet(),
+    /** Favorites / your own groups arranged by hand: they keep that order even with Name or Number sort. */
+    val ownOrderLists: Set<String> = emptySet(),
 ) {
     /** An On Demand category (uid "movie:<playlist>:<category>") hidden here, on its own or with its playlist. */
     fun hidesVodCategory(uid: String): Boolean =

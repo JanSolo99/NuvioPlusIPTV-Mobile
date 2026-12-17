@@ -179,7 +179,8 @@ class StreamSearchSessionsTest {
     )
 
     private fun StreamSearchTargets.withServers(vararg servers: ServerStreamSource) = StreamSearchTargets(
-        type, videoId, season, episode, emptyList(), servers.toList(), emptyList(), debridConfiguration,
+        type, videoId, season, episode, emptyList(), servers.toList(), emptyList(),
+        debridConfiguration = debridConfiguration,
     )
 
     private fun targets(episode: Int = 1, sourceId: String = "server:test") = StreamSearchTargets(

@@ -42,9 +42,9 @@ internal object SyncParts {
         LiveTvKeys.favorites, LiveTvKeys.hiddenChannels, LiveTvKeys.hiddenGroups, LiveTvKeys.hiddenPlaylists, LiveTvKeys.channelNames,
         LiveTvKeys.channelLogos, LiveTvKeys.channelNumbers, LiveTvKeys.groupNames, LiveTvKeys.groupOrder,
         LiveTvKeys.customGroups, LiveTvKeys.channelOrder, LiveTvKeys.channelCopies, LiveTvKeys.channelAudio,
-        LiveTvKeys.pictureShapes, LiveTvKeys.lockedGroups, LiveTvKeys.favoriteGroups, LiveTvKeys.nameRemovals, LiveTvKeys.reminders,
+        LiveTvKeys.pictureShapes, LiveTvKeys.lockedGroups, LiveTvKeys.favoriteGroups, LiveTvKeys.ownOrderLists, LiveTvKeys.nameRemovals, LiveTvKeys.reminders,
         LiveTvKeys.vodHiddenCategories, LiveTvKeys.vodGroupOrder, LiveTvKeys.vodGroupNames, LiveTvKeys.titleMatchFixes,
-        LiveTvKeys.vodTidy, LiveTvKeys.vodTidyHidden,
+        LiveTvKeys.vodTidy, LiveTvKeys.vodTidyHidden, LiveTvKeys.vodHiddenHome, LiveTvKeys.recordingWatched,
     )
     private val SPORTS_KEYS = setOf(LiveTvKeys.sports, LiveTvKeys.sportsMine)
     /** The Home rows and the "add the playlist's name" choice for them (shared with TVs). */
@@ -69,8 +69,8 @@ internal object SyncParts {
         LiveTvKeys.calendarPlans, LiveTvKeys.calendarCountry,
     )
 
-    /** Always synced, whatever is switched off: the parental lock and the profile set-up marker. */
-    private val ALWAYS_KEYS = setOf(LiveTvKeys.parentalPin, LiveTvKeys.lockAdultContent, LiveTvKeys.lockLogins, "profile_seeded", LiveTvKeys.profileMatch)
+    /** Always synced, whatever is switched off: the parental lock and the profile set-up markers. */
+    private val ALWAYS_KEYS = setOf(LiveTvKeys.parentalPin, LiveTvKeys.lockAdultContent, LiveTvKeys.lockLogins, "profile_seeded", "profile_menu_seeded", LiveTvKeys.profileMatch)
 
     init {
         // Behavior and options became their own part: the first time, take the saved copy's values for it.
@@ -111,6 +111,11 @@ internal object SyncParts {
 
     fun isOn(part: SyncPart): Boolean = store.getBoolean(KEY + part.name, part.defaultOn)
 
+    fun explicitChoice(key:String):Boolean? {
+        val part=partOf(key.removeSuffix("_all")) ?: return null
+        val a=store.getBoolean(KEY+part.name,false); val b=store.getBoolean(KEY+part.name,true)
+        return a.takeIf {a==b}
+    }
     fun isOff(part: SyncPart): Boolean = !isOn(part)
 
     private fun keyIsOn(key: String): Boolean {
@@ -134,12 +139,16 @@ internal object SyncParts {
     }
 
     /** [data] without the parts that are off. */
-    fun strip(data: JsonObject): JsonObject {
+    fun strip(data:JsonObject)=DeviceLocalSettingsBackup.forSync(com.nuvio.app.features.sharing.SharingTransfer.live(data,legacy=::keyIsOn,strip=true))
+    fun keep(view:JsonObject,from:JsonObject)=DeviceLocalSettingsBackup.forSync(com.nuvio.app.features.sharing.SharingTransfer.live(view,from,::keyIsOn))
+    fun freshen(local:JsonObject,remote:JsonObject)=keep(freshenLegacy(local,remote),local)
+
+    private fun stripLegacy(data: JsonObject): JsonObject {
         return DeviceLocalSettingsBackup.forSync(JsonObject(data.filterKeys { keyIsOn(it) }))
     }
 
     /** [view] plus the entries of the parts that are off, taken from [from]. */
-    fun keep(view: JsonObject, from: JsonObject): JsonObject {
+    private fun keepLegacy(view: JsonObject, from: JsonObject): JsonObject {
         val out = view.toMutableMap()
         from.forEach { (k, v) -> if (!LiveTvKeys.isDeviceLocalSettingKey(k) && !keyIsOn(k)) out[k] = v }
         return DeviceLocalSettingsBackup.forSync(JsonObject(out))
@@ -149,7 +158,7 @@ internal object SyncParts {
      * [local] where the saved copy's value wins for parts switched on since the last sync (the
      * lists of playlists and guides are left alone: they combine source by source anyway).
      */
-    fun freshen(local: JsonObject, remote: JsonObject): JsonObject {
+    private fun freshenLegacy(local: JsonObject, remote: JsonObject): JsonObject {
         val fresh = SyncPart.entries.filter { isOn(it) && store.getBoolean(FRESH + it.name, false) }
         if (fresh.isEmpty()) return DeviceLocalSettingsBackup.forSync(local)
         val out = local.toMutableMap()

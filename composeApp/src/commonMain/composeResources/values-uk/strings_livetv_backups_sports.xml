@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="livetv_pause_buffer_channel_stopped">Канал перестав передавати відео, тому відтворення повернулося до прямого ефіру.</string>
+    <string name="livetv_auto_backups">Автоматичні резервні копії</string>
+    <string name="livetv_auto_backups_description">Збережено перед синхронізацією, яка могла щось видалити · найновіша %1$s</string>
+    <string name="livetv_auto_backups_subtitle">Синхронізація зберігає копію перед зміною, що може видалити групи чи вибране. Зберігаються 3 найновіші. Виберіть одну, щоб відновити.</string>
+    <string name="livetv_sports_follow_all_sport">Стежити за всіма лігами (%1$d): %2$s</string>
+    <string name="livetv_sports_following_all_sport">Ви стежите за всіма лігами (%1$d): %2$s</string>
+    <string name="livetv_sports_following_some_sport">Ви стежите за %1$d з %2$d ліг (%3$s): стежити за рештою</string>
+    <string name="livetv_sports_leagues_all_on">Увімкнути всі (%1$d)</string>
+    <string name="livetv_sports_leagues_all_off">Вимкнути всі (%1$d)</string>
+    <string name="livetv_sports_autoplay_finding">Шукаємо канал для цього матчу. Він почнеться, щойно канал знайдеться.</string>
+    <string name="livetv_recent_clear">Очистити нещодавно переглянуті</string>
+    <string name="livetv_recent_cleared">Нещодавно переглянуті очищено</string>
+    <string name="livetv_recent_remove">Прибрати з нещодавно переглянутих</string>
+</resources>

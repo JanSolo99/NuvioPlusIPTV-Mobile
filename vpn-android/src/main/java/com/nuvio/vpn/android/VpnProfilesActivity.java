@@ -50,6 +50,7 @@ public final class VpnProfilesActivity extends Activity {
     private ProtectionMode savedMode;
     private String selectedProfileId;
     private boolean needsCredentials;
+    private boolean selectedWireGuard;
     private int offId;
     private int httpId;
     private int httpsId;
@@ -59,6 +60,7 @@ public final class VpnProfilesActivity extends Activity {
     private TextView status;
     private boolean busy;
     private volatile String importReason;
+    private Intent openedFile;
     private VpnAppearance appearance;
     private VpnSettingsViews ui;
     private View previousFocus;
@@ -255,18 +257,25 @@ public final class VpnProfilesActivity extends Activity {
         TextView storage = ui.paragraph(getString(R.string.vpn_profiles_storage_notice));
         storage.setTextSize(appearance.body() - 1);
         content.addView(storage);
+        // A file opened with the app from a file manager is imported once the list has loaded.
+        if (state == null) openedFile = getIntent();
         refresh(0);
     }
 
     private void choose(int request) {
         if (busy) return;
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        // Android's picker first, then any file manager; never a "no app" placeholder.
+        Intent intent = DocumentPicker.intent(this);
+        if (intent == null) {
+            event("document_picker_unavailable");
+            status.setText(R.string.vpn_profiles_no_picker);
+            return;
+        }
         try {
             startActivityForResult(intent, request);
             event("picker_opened: " + (request == IMPORT_OPENVPN ? "OPENVPN" : "WIREGUARD"));
         }
-        catch (ActivityNotFoundException e) {
+        catch (ActivityNotFoundException | SecurityException e) {
             event("document_picker_unavailable");
             status.setText(R.string.vpn_profiles_no_picker);
         }
@@ -276,13 +285,24 @@ public final class VpnProfilesActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         if (request != IMPORT_OPENVPN && request != IMPORT_WIREGUARD) return;
-        Uri uri = data.getData();
-        if (!"content".equalsIgnoreCase(uri.getScheme())) {
+        importFrom(data.getData(), request == IMPORT_OPENVPN
+                ? ProfileImport.Protocol.OPENVPN : ProfileImport.Protocol.WIREGUARD);
+    }
+
+    /** A VPN profile file opened with the app from a file manager ("Open with"). */
+    private void importOpenedFile(Intent intent) {
+        Boolean openVpn = DocumentPicker.openedFileIsOpenVpn(this, intent);
+        if (openVpn == null) return;
+        event("opened_with: " + (openVpn ? "OPENVPN" : "WIREGUARD"));
+        importFrom(intent.getData(), openVpn ? ProfileImport.Protocol.OPENVPN : ProfileImport.Protocol.WIREGUARD);
+    }
+
+    private void importFrom(Uri uri, ProfileImport.Protocol protocol) {
+        if (busy) return;
+        if (uri == null || !"content".equalsIgnoreCase(uri.getScheme())) {
             status.setText(R.string.vpn_profiles_import_failed);
             return;
         }
-        ProfileImport.Protocol protocol = request == IMPORT_OPENVPN
-                ? ProfileImport.Protocol.OPENVPN : ProfileImport.Protocol.WIREGUARD;
         setBusy(true);
         status.setText(R.string.vpn_profiles_importing);
         worker.execute(() -> {
@@ -403,8 +423,11 @@ public final class VpnProfilesActivity extends Activity {
                     savedMode = snapshot.getMode();
                     selectedProfileId = snapshot.getSelectedProfileId();
                     needsCredentials = false;
-                    for (AndroidProfileStore.Entry entry : entries) if (entry.id.equals(selectedProfileId))
+                    selectedWireGuard = false;
+                    for (AndroidProfileStore.Entry entry : entries) if (entry.id.equals(selectedProfileId)) {
                         needsCredentials = entry.login == OpenVpnCredentials.Login.REQUIRED;
+                        selectedWireGuard = entry.protocol == ProfileImport.Protocol.WIREGUARD;
+                    }
                     audience.check(shared ? allProfilesId : onlyProfileId);
                     scope.check(idForMode(savedMode));
                     allowLan.setChecked(lanEnabled);
@@ -461,6 +484,9 @@ public final class VpnProfilesActivity extends Activity {
                             + (message == R.string.vpn_profiles_import_failed && reason != null
                             ? "\n\n" + getString(R.string.vpn_profiles_import_reason, reason) : ""));
                     if (getCurrentFocus() == null) actions.get(0).requestFocus();
+                    Intent opened = openedFile;
+                    openedFile = null;
+                    if (opened != null) importOpenedFile(opened);
                 });
             } catch (Exception e) {
                 event("storage_read_failed: " + e.getClass().getSimpleName());
@@ -595,6 +621,7 @@ public final class VpnProfilesActivity extends Activity {
                 ? (state.mode.isPlaybackScoped() ? (state.mode == ProtectionMode.HTTP_HTTPS ? R.string.vpn_active_web_detail : R.string.vpn_active_http_detail) : R.string.vpn_active_app_detail)
                 : active && state.authRejected ? R.string.vpn_auth_rejected
                 : active && state.phase == VpnConnectionService.Phase.ERROR ? R.string.vpn_connection_error_detail
+                : state.phase == VpnConnectionService.Phase.WAITING && state.received == 0 && selectedWireGuard ? R.string.vpn_wireguard_no_reply
                 : verifying ? R.string.vpn_verification_pending
                 : selectedProfileId == null ? R.string.vpn_select_wireguard_profile
                 : needsCredentials ? R.string.vpn_credentials_required

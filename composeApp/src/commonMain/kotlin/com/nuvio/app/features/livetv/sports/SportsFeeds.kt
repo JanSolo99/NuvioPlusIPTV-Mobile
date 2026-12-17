@@ -19,9 +19,26 @@ internal class SportsFeeds {
 
     /** Our builds read the nuvio-data sports files through our own service (see [ForkService]). */
     private suspend fun get(url: String): String {
-        val data = ForkService.dataUrl(url) ?: return SportsPlatform.get(url)
+        val data = ForkService.dataUrl(url) ?: return if (!url.contains("espn.com/")) SportsPlatform.get(url) else {
+            try {
+                SportsPlatform.get(url).also { espnRefusedAt = 0L }
+            } catch (e: Exception) {
+                if (e.message?.let { it.startsWith("HTTP 401") || it.startsWith("HTTP 403") || it.startsWith("HTTP 429") || it.startsWith("HTTP 451") } == true)
+                    espnRefusedAt = LiveTvClock.nowMs()
+                throw e
+            }
+        }
         return SportsPlatform.get(data, mapOf(ForkService.HEADER to ForkService.appKey))
     }
+
+    /** When ESPN last turned this phone away (HTTP 401/403/429/451); 0 when it last answered. */
+    @Volatile private var espnRefusedAt = 0L
+
+    /**
+     * ESPN turned this phone away within the last half hour: scores come from the shared copy instead
+     * (asking ESPN again for every league, every round, would only be turned away again).
+     */
+    fun espnRefused(now: Long): Boolean = espnRefusedAt != 0L && now - espnRefusedAt < 30 * 60_000L
 
     // ------------------------------------------------------------------ ESPN
 
@@ -121,7 +138,23 @@ internal class SportsFeeds {
      * One league's whole shared-cache file: a daily GitHub job asks ESPN so every TV doesn't have
      * to. Null when the job hasn't reached this league yet, or nuvio-data can't be reached.
      */
-    suspend fun espnSharedRaw(leagueId: String): String? = runCatching { get(DATA_URL + "espn/" + safeFileId(leagueId) + ".json") }.getOrNull()
+    suspend fun espnSharedRaw(leagueId: String): String? = espnShared(leagueId).raw
+
+    /** [espnSharedRaw], and why it couldn't be had ([problem], null when it could). */
+    class Shared(val raw: String?, val problem: String?)
+
+    suspend fun espnShared(leagueId: String): Shared = try {
+        Shared(get(DATA_URL + "espn/" + safeFileId(leagueId) + ".json"), null)
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val m = e.message.orEmpty()
+        Shared(null, when {
+            m.startsWith("HTTP 404") -> "this league isn't in the shared copy"
+            m.startsWith("HTTP ") -> "the shared copy answered ${m.take(8)}"
+            else -> "the shared copy couldn't be reached (${m.take(60).ifBlank { "no answer" }})"
+        })
+    }
 
     /**
      * One day's ESPN scoreboard JSON out of a shared-cache file (as [espnSharedRaw] returns), if
@@ -170,16 +203,16 @@ internal class SportsFeeds {
     @Volatile private var compactIndexAt = 0L
 
     /**
-     * The index, asked again at most once a minute (one small request for every league in a
+     * The index, asked again at most every [maxAgeMs] (one small request for every league in a
      * round). The last copy when it can't be reached for a little while; null when there is none,
      * or it's old (the caller then reads the old way).
      */
-    suspend fun compactIndex(now: Long): CompactIndex? {
+    suspend fun compactIndex(now: Long, maxAgeMs: Long = 60_000L): CompactIndex? {
         val kept = compactIndexKept
-        if (kept != null && now - compactIndexAt < 60_000L) return kept
+        if (kept != null && now - compactIndexAt < maxAgeMs) return kept
         return compactLock.withLock {
             val again = compactIndexKept
-            if (again != null && now - compactIndexAt < 60_000L) return@withLock again
+            if (again != null && now - compactIndexAt < maxAgeMs) return@withLock again
             val fresh = runCatching { parseCompactIndex(get(DATA_URL + "espn/compact/index.json")) }.getOrNull()
             if (fresh != null) {
                 compactIndexKept = fresh
@@ -1053,7 +1086,11 @@ internal class SportsFeeds {
                 val score = fs.zip(ss).joinToString(" ") { (x, y) -> "$x-$y" }
                 val round = (c.optJSONObject("round")?.str("displayName") ?: c.optJSONObject("type")?.str("abbreviation"))?.let { r ->
                     // Short, for the narrow column: "Quarterfinal" -> "QF", "Round of 16" -> "R16".
+                    // A fight's weight class is kept readable ("Middleweight", "W Flyweight")
+                    // and gets a wider column (it was cut to "Midd").
                     when {
+                        r.contains("weight", true) -> r.replace(Regex("""(?i)^women'?s\s+"""), "W ")
+                            .replace(Regex("""(?i)light heavyweight"""), "Light Heavy")
                         r.contains("quarter", true) -> "QF"
                         r.contains("semi", true) -> "SF"
                         r.equals("final", true) || r.equals("finals", true) -> "F"

@@ -29,7 +29,7 @@ internal object LiveTvBackup {
      */
     fun exportForSync(data: Map<String, PrefValue>): JsonObject = DeviceLocalSettingsBackup.forSync(buildJsonObject {
         data.forEach { (name, value) ->
-            if (name in LiveTvKeys.SYNC_EXCLUDED) return@forEach
+            if (name in LiveTvKeys.SYNC_EXCLUDED || name==com.nuvio.app.features.sharing.SharingBackup.KEY) return@forEach
             val entry = when (value) {
                 is PrefValue.Bool -> buildJsonObject { put("t", "b"); put("v", value.value) }
                 is PrefValue.Int -> buildJsonObject { put("t", "i"); put("v", value.value) }
@@ -96,7 +96,7 @@ internal object LiveTvBackup {
                 local[it] !is PrefValue.UnavailableBackupSecret
         }.forEach { p.remove(it) }
         data.forEach { (name, element) ->
-            if (name in LiveTvKeys.SYNC_EXCLUDED) return@forEach
+            if (name in LiveTvKeys.SYNC_EXCLUDED || name==com.nuvio.app.features.sharing.SharingBackup.KEY) return@forEach
             val e = element as? JsonObject ?: return@forEach
             when (e.optString("t")) {
                 "b" -> p[name] = e.optBoolean("v")
@@ -179,6 +179,7 @@ internal object LiveTvBackup {
 
 /** This device's Live TV setup for sync (see [LiveTvBackup.exportForSync]). */
 internal fun LiveTvPreferencesStore.exportForSync(): JsonObject {
+    val sharingStamp=com.nuvio.app.features.sharing.SharingTransactions.snapshot()
     val combined = rawData.value.toMutableMap()
     val mobile = readPlatformSettings()
     combined.putAll(mobile.entries.sortedBy { it.key }.associate { it.toPair() })
@@ -190,6 +191,8 @@ internal fun LiveTvPreferencesStore.exportForSync(): JsonObject {
         if (rawData.value.containsKey("vpn_profiles_v1")) edit { it.remove("vpn_profiles_v1") }
         data["vpn_profiles_v1"] = buildJsonObject { put("t", "str"); put("v", native) }
     }
+    data.putAll(com.nuvio.app.features.sharing.SharingPlatform.export())
+    com.nuvio.app.features.sharing.SharingTransactions.verify(sharingStamp)
     return JsonObject(data)
 }
 
@@ -202,6 +205,11 @@ internal fun LiveTvPreferencesStore.importFromSync(
     applyVpnBackup: Boolean = true,
     restoreDeviceSettings: Boolean = false,
 ): Set<String> {
+        val sharingTransaction=com.nuvio.app.features.sharing.SharingTransactions.begin()
+        try {
+
+    val sharingBackup=if(restoreDeviceSettings && com.nuvio.app.features.sharing.SharingPlatform.available) com.nuvio.app.features.sharing.SharingBackup.decode(data) else null
+    sharingBackup?.second?.forEach { (key,value) -> com.nuvio.app.features.sharing.SharingTransfer.incoming(key,value,true) }
     val portable = DeviceLocalSettingsBackup.forSync(data)
     // Validate before native VPN restore or any preference changes.
     UsenetBackupCompatibility.validate(data)
@@ -250,7 +258,14 @@ internal fun LiveTvPreferencesStore.importFromSync(
         }
     }
     restorePlatformSettings(nativeChoices)
+    com.nuvio.app.features.sharing.SharingPlatform.restore(data)
+    sharingBackup?.let { (rules,values) ->
+        com.nuvio.app.features.sharing.SharingPlatform.restore(values,true)
+        com.nuvio.app.features.sharing.SharingPolicy.saveNow(rules)
+    }
     return changed
-}
+
+        } finally { com.nuvio.app.features.sharing.SharingTransactions.finish(sharingTransaction) }
+    }
 
 internal fun LiveTvPreferencesStore.syncHasSources(data: JsonObject?): Boolean = LiveTvBackup.syncHasSources(data)
