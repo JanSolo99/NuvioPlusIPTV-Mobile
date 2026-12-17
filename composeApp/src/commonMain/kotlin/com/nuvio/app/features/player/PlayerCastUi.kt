@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeContent
@@ -242,7 +245,10 @@ internal fun PlayerCastingOverlay(
                 .align(Alignment.Center)
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 32.dp),
+                .windowInsetsPadding(WindowInsets.safeContent)
+                .padding(top = 72.dp, bottom = 12.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -393,9 +399,15 @@ private fun CastTrackButtons(
     val audio = tracks.audio.takeIf { active.audioSelectable }.orEmpty()
     val captions = active.captions
     if (audio.isEmpty() && captions.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+    ) {
         if (audio.isNotEmpty()) {
             CastTrackMenu(
+                modifier = Modifier.weight(1f, fill = false),
+                enabled = !active.isBuffering,
+                description = stringResource(Res.string.cast_audio),
                 icon = Icons.Rounded.GraphicEq,
                 label = audio.getOrNull(tracks.audioIndex)?.label ?: stringResource(Res.string.cast_audio),
                 options = audio.mapIndexed { i, track -> i to track.label },
@@ -406,6 +418,9 @@ private fun CastTrackButtons(
         if (captions.isNotEmpty()) {
             val off = stringResource(Res.string.cast_captions_off)
             CastTrackMenu(
+                modifier = Modifier.weight(1f, fill = false),
+                enabled = true,
+                description = stringResource(Res.string.cast_captions),
                 icon = Icons.Rounded.ClosedCaption,
                 label = captions.firstOrNull { it.id == active.activeCaption }?.label ?: off,
                 options = listOf<Pair<Long?, String>>(null to off) + captions.map { it.id to it.label },
@@ -418,25 +433,29 @@ private fun CastTrackButtons(
 
 @Composable
 private fun <T> CastTrackMenu(
+    modifier: Modifier,
+    enabled: Boolean,
+    description: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
-    Box {
+    var open by remember(enabled) { mutableStateOf(false) }
+    Box(modifier) {
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(20.dp))
                 .background(Color.White.copy(alpha = 0.12f))
-                .clickable { open = true }
+                .clickable(enabled = enabled) { open = true }
+                .heightIn(min = 48.dp)
                 .padding(horizontal = 14.dp, vertical = 8.dp)
                 .widthIn(max = 200.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(20.dp))
             Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

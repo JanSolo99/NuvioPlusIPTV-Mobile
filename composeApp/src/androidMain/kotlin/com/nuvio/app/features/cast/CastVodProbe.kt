@@ -30,6 +30,17 @@ internal class CastVodProbe(
             return DefaultDataSource.Factory(context, http)
         }
 
+        /** Slow cue tables must not silently reset a known multi-language movie to the TV default. */
+        fun fromPlayer(media: CastMedia): CastVodProbe? {
+            if (media.isLive || media.mimeType !in setOf(CastMediaSupport.MKV, CastMediaSupport.MP4)) return null
+            val hint = media.videoHint ?: return null
+            if (!media.tracks.forceAudio || hint.durationMs !in 1..86_400_000L || hint.fps !in 1f..120f) return null
+            return CastVodProbe(
+                CastTracks("unknown", null, 0, hint.height, hint.bitrate, hint.hdrOrTenBit),
+                hint.durationMs * 1000, null, Math.round(hint.fps), audioMismatch = true,
+            )
+        }
+
         /** Read only the track headers and cue table. Follow extractor byte seeks, never scan a movie. */
         fun read(context: Context, media: CastMedia): CastVodProbe? {
             if (media.isLive || media.mimeType !in setOf(CastMediaSupport.MKV, CastMediaSupport.MP4)) return null

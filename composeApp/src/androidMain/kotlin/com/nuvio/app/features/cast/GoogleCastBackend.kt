@@ -83,6 +83,7 @@ internal class GoogleCastBackend private constructor(
         var index = -1
         var loaded = false
         var started = false
+        var startPaused = requested.startPaused
         /** The TV's position when it first said it was playing, and when that was; -1 before. */
         var playingFromMs = -1L
         var playingSince = 0L
@@ -286,6 +287,8 @@ internal class GoogleCastBackend private constructor(
     }
 
     override fun cast(device: CastDevice, media: CastMedia) {
+        // A second cue fetch can time out. Only reuse timing from the very same movie.
+        val previous = attempt?.takeIf { media.tracks.explicitAudio && it.requested.url == media.url }?.probe
         val running = Attempt(device, media)
         planner.relay.stopVod()
         attempt = running
@@ -309,20 +312,27 @@ internal class GoogleCastBackend private constructor(
                 fail(running, CastFailure.Load, "nothing to send (the phone has no Wi-Fi address for its relay?)")
                 return@launch
             }
-            val vod = withTimeoutOrNull(2_400) { probe.await() }
+            val vod = withTimeoutOrNull(if (media.tracks.forceAudio) 5_000L else 2_400L) { probe.await() }
+                ?: previous?.let { CastVodProbe(it.tracks, it.durationUs, it.copyTimeline, it.fps, audioMismatch = true) }
+                ?: CastVodProbe.fromPlayer(media)
             if (attempt !== running) return@launch
+            if (vod == null && media.tracks.explicitAudio) {
+                fail(running, CastFailure.Load, "could not select the requested audio track")
+                return@launch
+            }
             running.probe = vod
             running.plan = if (vod == null) plan.map { Route(it) } else buildList {
                 // The TV plays the file's default audio track. Repackaging on the phone sends only the chosen one.
-                val preferred = vod.tracks.preferred()
-                    ?: CastConversion.Remux.takeIf { vod.audioMismatch && vod.copyTimeline != null }
+                val preferred = vod.tracks.conversionForAudio(
+                    vod.audioMismatch || media.tracks.explicitAudio, vod.copyTimeline != null,
+                )
                 if (preferred == null) add(Route(plan.first()))
                 if (vod.copyTimeline != null && preferred != CastConversion.Video) {
                     add(Route(media, preferred ?: CastConversion.Remux))
                 }
                 add(Route(media, CastConversion.Video))
                 // Preserve the ordinary routes if the phone cannot run the converter.
-                if (preferred != null) add(Route(plan.first()))
+                if (preferred != null && !vod.audioMismatch && !media.tracks.explicitAudio) add(Route(plan.first()))
             }
             running.session?.let { nextAttempt(running, null) }
         }
@@ -442,7 +452,7 @@ internal class GoogleCastBackend private constructor(
             .build()
         val request = MediaLoadRequestData.Builder()
             .setMediaInfo(info)
-            .setAutoplay(true)
+            .setAutoplay(!running.startPaused)
             .setCurrentTime(if (media.isLive) 0L else media.startPositionMs.coerceAtLeast(0L))
             .apply {
                 running.caption?.takeIf { id -> captions.any { it.id == id } }?.let { setActiveTrackIds(longArrayOf(it)) }
@@ -499,6 +509,14 @@ internal class GoogleCastBackend private constructor(
         }
         val now = SystemClock.elapsedRealtime()
         val positionMs = client.approximateStreamPosition.coerceAtLeast(0L)
+        // A paused track reload is ready without advancing. Keep the stall check for resume.
+        if (!running.started && running.startPaused && playerState == MediaStatus.PLAYER_STATE_PAUSED) {
+            running.started = true
+            running.lastProgressAt = now
+            running.lastPositionMs = positionMs
+            main.removeCallbacks(startWatchdog)
+        }
+        if (playerState == MediaStatus.PLAYER_STATE_PLAYING) running.startPaused = false
         if (!running.started) {
             if (playerState == MediaStatus.PLAYER_STATE_PLAYING) {
                 if (running.playingFromMs < 0L) {
@@ -538,8 +556,8 @@ internal class GoogleCastBackend private constructor(
             if (running.caption == null && language != null) {
                 captions.firstOrNull { it.id < SIDELOADED_CAPTION_BASE && SubtitleLanguageMatching.matchesLanguageCode(it.language, language) }
                     ?.let { match ->
-                        running.caption = match.id
-                        client.setActiveMediaTracks(captionTrackIds(activeIds, captions, match.id))
+                        runCatching { client.setActiveMediaTracks(captionTrackIds(activeIds, captions, match.id)) }
+                            .onSuccess { running.caption = match.id }
                     }
             }
         }
@@ -579,10 +597,19 @@ internal class GoogleCastBackend private constructor(
         val running = attempt ?: return
         val client = attachedClient ?: return
         val active = _state.value as? CastState.Active ?: return
-        running.caption = id
+        if (id != null && active.captions.none { it.id == id }) return
+        val ids = captionTrackIds(client.mediaStatus?.activeTrackIds ?: LongArray(0), active.captions, id)
+        val index = running.index
         running.captionMatched = true
-        client.setActiveMediaTracks(captionTrackIds(client.mediaStatus?.activeTrackIds ?: LongArray(0), active.captions, id))
-        _state.value = active.copy(activeCaption = id)
+        // The receiver is authoritative. An unsupported track must not appear selected.
+        runCatching {
+            client.setActiveMediaTracks(ids).setResultCallback { result ->
+                if (attempt !== running || running.index != index) return@setResultCallback
+                if (result.status.isSuccess) running.caption = id
+                else log.w { "Caption change refused (${result.status.statusCode})" }
+                publishStatus()
+            }
+        }.onFailure { log.w { "Caption change failed: ${it.javaClass.simpleName}" } }
     }
 
     override fun stop() {

@@ -17,6 +17,18 @@ data class CastTrackSelection(
     val captionLanguage: String? = null,
     val explicitAudio: Boolean = false,
 ) {
+    /** A reload changes receiver IDs. Keep the add-on index or match the embedded language again. */
+    internal fun switchAudio(index: Int, active: Long?, available: List<CastCaption>): CastTrackSelection {
+        val addon = active?.minus(SIDELOADED_CAPTION_BASE)
+            ?.takeIf { it >= 0 && it < subtitles.size }?.toInt()
+        return copy(
+            audioIndex = index,
+            explicitAudio = true,
+            subtitleIndex = addon ?: -1,
+            captionLanguage = if (addon == null) available.firstOrNull { it.id == active }?.language else null,
+        )
+    }
+
     val forceAudio: Boolean get() = audioIndex in audio.indices && (explicitAudio || audio.size > 1)
     fun matchAudio(languages: List<String?>): Int {
         val selected = audio.getOrNull(audioIndex) ?: return -1

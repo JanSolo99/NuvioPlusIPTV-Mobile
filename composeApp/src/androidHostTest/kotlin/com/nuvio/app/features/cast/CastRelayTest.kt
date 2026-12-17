@@ -37,6 +37,11 @@ class CastRelayTest {
                     exchange.sendResponseHeaders(200, body.size.toLong())
                     exchange.responseBody.use { it.write(body) }
                 }
+                "/captions.srt" -> {
+                    val bytes = "1\n00:00:01,000 --> 00:00:03,000\nHello\n".toByteArray()
+                    exchange.sendResponseHeaders(200, bytes.size.toLong())
+                    exchange.responseBody.use { it.write(bytes) }
+                }
                 "/video.mp4" -> {
                     val range = exchange.requestHeaders.getFirst("Range")
                     exchange.responseHeaders.add("Content-Type", "video/mp4")
@@ -163,5 +168,31 @@ class CastRelayTest {
         assertTrue("URI=\"skd://key\"" in out)
         assertTrue("URI=\"R[http://h/x/init.mp4]\"" in out)
         assertTrue("R[http://h/x/a/b.ts]" in out)
+    }
+
+    @Test fun captionsDoNotExposeTheSourceOrInheritVideoCredentials() {
+        relay.relayUrl("$base/video.mp4", mapOf("Authorization" to "test-only"), CastMediaSupport.MP4)
+        val url = checkNotNull(relay.captionUrl("$base/captions.srt?private=test-only"))
+        assertFalse(url.contains("private"))
+        get(url).use {
+            assertEquals(200, it.code)
+            assertEquals("*", it.header("Access-Control-Allow-Origin"))
+            assertTrue(it.header("Content-Type").orEmpty().startsWith("text/vtt"))
+            assertTrue(it.body!!.string().contains("Hello"))
+        }
+        assertFalse("authorization" in seenHeaders.single())
+        relay.stopVod()
+        get(url).use { assertEquals(404, it.code) }
+    }
+
+    @Test fun slowProbesCanUsePlayerMetadataOnlyForMultiTrackMovies() {
+        val media = CastMedia(
+            "$base/video.mp4", "Title", videoHint = CastVideoHint(120000, 1080, 24f, 0, false),
+            tracks = CastTrackSelection(listOf(CastAudio("French", "fr"), CastAudio("English", "en")), 1),
+        )
+        assertTrue(CastVodProbe.fromPlayer(media)?.audioMismatch == true)
+        assertTrue(CastVodProbe.fromPlayer(media.copy(isLive = true)) == null)
+        assertTrue(CastVodProbe.fromPlayer(media.copy(tracks = CastTrackSelection())) == null)
+        assertTrue(CastVodProbe.fromPlayer(media.copy(mimeOverride = CastMediaSupport.HLS)) == null)
     }
 }

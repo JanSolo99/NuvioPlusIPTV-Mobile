@@ -28,6 +28,7 @@ data class CastMedia(
     val videoHint: CastVideoHint? = null,
     /** The phone's audio and subtitle choice, carried to the TV. */
     val tracks: CastTrackSelection = CastTrackSelection(),
+    val startPaused: Boolean = false,
 ) {
     val mimeType: String get() = mimeOverride ?: CastMediaSupport.guessMimeType(url, isLive)
 }

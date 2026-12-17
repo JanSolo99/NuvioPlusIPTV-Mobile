@@ -26,6 +26,14 @@ internal data class CastTracks(
     val bitrate: Long,
     val hdrOrTenBit: Boolean,
 ) {
+    /** An unindexed file cannot safely copy arbitrary frames into independent segments. */
+    fun conversionForAudio(pinTrack: Boolean, canCopy: Boolean): CastConversion? =
+        preferred() ?: when {
+            !pinTrack -> null
+            canCopy -> CastConversion.Remux
+            else -> CastConversion.Video
+        }
+
     // Unknown HEVC receivers get one chance with 8-bit HEVC in MP4 before AVC.
     fun preferred(): CastConversion? = when {
         needsAvc(height, bitrate, hdrOrTenBit) ||

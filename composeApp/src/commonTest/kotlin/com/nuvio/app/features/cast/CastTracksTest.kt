@@ -62,4 +62,27 @@ class CastTracksTest {
     fun rejectsSubtitlesWithoutCues() {
         assertNull(castWebVtt("not a subtitle file", "https://example.com/x.srt"))
     }
+
+    @Test fun switchAudioRestoresTheRightKindOfCaption() {
+        val tracks = selection(0, "spa", "eng").copy(
+            subtitles = listOf(CastSubtitle("English", "en", "unused")),
+        )
+        val available = listOf(CastCaption(4, "French", "fr"))
+        val embedded = tracks.switchAudio(1, 4, available)
+        assertEquals("fr", embedded.captionLanguage)
+        assertEquals(-1, embedded.subtitleIndex)
+        assertTrue(embedded.explicitAudio)
+        val added = embedded.switchAudio(0, SIDELOADED_CAPTION_BASE, available)
+        assertEquals(0, added.subtitleIndex)
+        assertNull(added.captionLanguage)
+        assertEquals(-1, added.switchAudio(1, null, available).subtitleIndex)
+    }
+
+    @Test fun pinningAnotherDubRequiresASeekableOutput() {
+        val source = CastTracks("video/avc", "audio/mp4a-latm", 2, 1080, 0, false)
+        assertNull(source.conversionForAudio(pinTrack = false, canCopy = true))
+        assertEquals(CastConversion.Remux, source.conversionForAudio(pinTrack = true, canCopy = true))
+        assertEquals(CastConversion.Video, source.conversionForAudio(pinTrack = true, canCopy = false))
+        assertEquals(CastConversion.Audio, source.copy(channels = 6).conversionForAudio(true, true))
+    }
 }
