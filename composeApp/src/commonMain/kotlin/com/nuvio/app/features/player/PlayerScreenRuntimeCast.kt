@@ -106,6 +106,18 @@ internal fun PlayerScreenRuntime.castSelectAudio(index: Int) {
             tracks = tracks.switchAudio(index, active.activeCaption, active.captions),
         ),
     )
+    saveCastAudioChoice(index)
+}
+
+/**
+ * Saves the TV's audio track like a pick on the phone, so the next episode and the phone's own player
+ * use it too. While casting there is no phone player to refresh [PlayerScreenRuntime.audioTracks], so
+ * it is still the list the cast was started with and [index] is a position in it.
+ */
+internal fun PlayerScreenRuntime.saveCastAudioChoice(index: Int) {
+    val track = audioTracks.getOrNull(index) ?: return
+    selectedAudioIndex = track.index
+    persistAudioPreference(track)
 }
 
 internal fun PlayerScreenRuntime.showCastToast(message: StringResource, vararg args: Any) {
@@ -184,6 +196,12 @@ internal fun PlayerScreenRuntime.restoreLocalPlaybackAfterCast(resumeAtMs: Long?
     castLog.i { "Back on the phone${if (!live && resumeAtMs != null) " at $resumeAtMs ms" else ""}${if (play) "" else ", paused"}" }
     playbackSnapshot = PlayerPlaybackSnapshot()
     shouldPlay = play
+    // The phone gets a new player, which starts on the file's default audio: apply the saved choice again.
+    if (!live) {
+        trackPreferenceRestoreApplied = false
+        preferredAudioSelectionApplied = false
+        isUserExplicitAudioSelection = false
+    }
     castHoldsPlayback = false
     controlsVisible = true
 }

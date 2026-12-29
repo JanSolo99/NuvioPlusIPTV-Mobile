@@ -2,7 +2,7 @@
 
 ## Cast to TV
 
-Use the Cast button in the player to send video to Chromecast or a compatible DLNA receiver. On Chromecast you can switch audio on supported movies and select available captions. Audio changes reload the movie at the current position. The player shows when the phone is converting the stream.
+Use the Cast button in the player to send video to Chromecast or a compatible DLNA receiver. On Chromecast you can switch audio on supported movies and select available captions. Audio changes reload the movie at the current position. The audio you pick is kept for the next episode and when you go back to the phone. The player shows when the phone is converting the stream.
 
 ## Hotfix 2
 
